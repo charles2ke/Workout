@@ -213,6 +213,13 @@ bit-for-bit reproducible.
 
 ## Native Apps
 
+Pull requests and manual runs execute `validate-mobile.yml`: it builds the current
+Capacitor Android and iOS shells, installs them on an emulator/simulator, and
+checks that they launch and remain running briefly. This is a startup smoke
+check, not verification of web content, device features, signing, or physical
+devices. Check the workflow results for the specific commit before accepting an
+upgrade; the current dependencies are Capacitor 9.
+
 Publishing a GitHub Release triggers `build-mobile.yml`. The Android and iOS/iPadOS shells wrap the
 same `dist/` output; the watchOS and Garmin apps are built from their own native sources:
 the iOS/watchOS job requires the GitHub-hosted `xcode-27` runner for Capacitor 9.
