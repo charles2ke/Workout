@@ -47,16 +47,18 @@ A lightweight, dependency-free weekly workout planner. No frameworks, no bundler
 - **Summary metrics** — days tracked, average steps, average resting heart rate, average sleep, total active calories, and latest VO2 max
 - **Training load** — sessions logged on the workout page appear as their own source in the daily records table, with "Workouts logged" and "Exercises done" summary cards, so strength work sits next to steps, sleep and VO2 max
 - **Daily records table** — merged, newest-first view of the 30 most recent days across both sources
-- **Local only** — there is no backend and no client secret in the repository: data is fetched or parsed in the browser, and tokens, settings and records live in `localStorage`. Requests use provider endpoints by default, or your configured token/API override endpoints
+- **Browser storage** — there is no backend: data is fetched or parsed in the browser, and tokens, settings and records live in `localStorage`. These are accessible to scripts on the origin and users of the browser profile. Requests use provider endpoints by default, or your configured token/API override endpoints
 
 ### Connecting a provider
 
 1. Register an OAuth client with the provider ([Google Cloud console](https://console.cloud.google.com/apis/credentials) for the Fitness API, the [Garmin developer portal](https://developer.garmin.com/gc-developer-program/health-api/) for the Health API) and add the URL of `fitness.html` as an allowed redirect URI.
-2. Open **My Fitness → API settings** for that source and paste the OAuth client ID. For Garmin, also paste the client secret if Garmin requires client authentication for token requests.
+2. Open **My Fitness → API settings** for that source and paste the OAuth client ID. A Garmin client secret entered here is stored in the browser and cannot be kept confidential. Use a public client or a properly secured backend if confidential client authentication is required.
 3. Click **Connect API**, approve the consent screen, and the dashboard syncs automatically on return.
 4. Click **Sync now** at any time to refresh; **Disconnect** clears the stored records and tokens.
 
-Tokens are refreshed automatically while a refresh token is available.
+Tokens are refreshed automatically while a refresh token is available. Only use
+trusted HTTPS endpoint overrides: token endpoints receive credentials and API
+endpoints receive access tokens. Avoid shared browser profiles for health data.
 
 ## Tech Stack
 
@@ -66,7 +68,7 @@ Tokens are refreshed automatically while a refresh token is available.
 | Lint | [ESLint](https://eslint.org/) (flat config) + [HTMLHint](https://htmlhint.com/) |
 | Unit tests | [Jest](https://jestjs.io/) + jsdom |
 | E2E tests | [Playwright](https://playwright.dev/) (Chromium) |
-| Native shells | [Capacitor 8](https://capacitorjs.com/) (Android, iOS/iPadOS), SwiftUI (watchOS), Monkey C (Garmin Connect IQ) |
+| Native shells | [Capacitor 9](https://capacitorjs.com/) (Android, iOS/iPadOS), SwiftUI (watchOS), Monkey C (Garmin Connect IQ) |
 | Hosting | GitHub Pages |
 | CI/CD | GitHub Actions |
 
@@ -95,12 +97,12 @@ watchos/           watchOS companion app (SwiftUI + XcodeGen)
 
 ### Prerequisites
 
-- Node.js 22.13+ (CI uses Node 26)
+- Node.js 24+ (CI uses Node 26)
 
 ### Install dependencies
 
 ```bash
-npm install
+npm ci
 ```
 
 ### Run locally
@@ -143,7 +145,7 @@ npm run test:coverage
 ```
 
 `jest.config.js` enforces 100% line, branch, function and statement coverage for `common.js`,
-`workout-log.js`, `fitness-core.js`, `workout.js` and `fitness.js`, so anything extracted into a new
+`workout-log.js`, `fitness-core.js`, `workout.js`, `fitness.js` and `settings.js`, so anything extracted into a new
 module must be added there too.
 
 ### End-to-end tests (Playwright)
@@ -157,21 +159,57 @@ Playwright screenshots are saved to `playwright-screenshots/` and uploaded as a 
 
 ## CI / CD
 
-Every push or pull request to `main` runs `.github/workflows/deploy.yml`:
+Every push to `main` and every pull request runs `.github/workflows/deploy.yml`:
 
-1. **Lint** — runs `npm run lint` (ESLint over the JavaScript, then `htmlhint` over the HTML) on push and pull request
+1. **Lint** — audits npm dependencies for high/critical advisories, then runs ESLint and HTMLHint
 2. **Unit & E2E Tests** — Jest with coverage, then Playwright, uploading the screenshots and HTML report as artifacts (push and pull request). Both steps are blocking: a failing test stops the deploy.
-3. **Post Playwright screenshots** — pull requests only: comments on the pull request with a link to the screenshot artifact
-4. **Deploy to GitHub Pages** — pushes to `main` only, after lint + tests pass
-5. **Package Site** — pushes to `main` only: runs `npm run build` and uploads `dist/` zipped as the `workout-site` artifact
+3. **Build** — builds the static site on pushes and pull requests
+4. **Post Playwright screenshots** — pull requests only: comments on the pull request with a link to the screenshot artifact when permissions allow
+5. **Deploy to GitHub Pages** — pushes to `main` only, after lint, tests and build pass
+6. **Package Site** — pushes to `main` only: runs `npm run build` and uploads `dist/` zipped as the `workout-site` artifact
 
 Two other workflows complete the pipeline:
 
 - **Auto-create Pull Request** (`auto-pr.yml`) — opens a draft PR for any pushed branch that doesn't already have one
-- **Release** (`release.yml`) — on a `v*` tag, re-runs the tests, builds the site zip and publishes a GitHub Release
+- **Release** (`release.yml`) — on a `v*` tag, re-runs the tests, builds the site zip and publishes a GitHub Release with generated release notes
 
 Dependabot (`.github/dependabot.yml`) opens weekly grouped update PRs for the npm dependencies and
 the GitHub Actions used by these workflows.
+
+## Deployment and operations
+
+The browser loads static assets from GitHub Pages; the service worker caches the
+app shell for offline use. Fitness imports are processed locally; provider sync
+calls the configured external endpoints directly. There is no application
+server, central user database, or server-side authentication/authorization.
+Provider OAuth grants access to the user's provider data; it does not protect
+the app's local storage from other scripts or browser-profile users.
+
+`npm run build` produces `dist/` without environment variables or embedded
+credentials. For a separate staging environment, host a separate copy on a
+separate HTTPS origin and register its own OAuth redirect URI; browser storage
+is origin-scoped. Production is deployed from `main` to GitHub Pages. Native
+signing and Garmin SDK secrets are documented in the mobile workflow header
+and belong in GitHub Actions secrets, not in the repository.
+
+For a release, update the version in `package.json` and lockfile, merge the
+change, then tag the tested commit `v<version>` and push the tag. The release
+workflow generates release notes from merged changes and uploads a site zip.
+The copied site assets and service-worker cache version are deterministic for
+the same inputs; the zip archive and native packages are not guaranteed
+bit-for-bit reproducible.
+
+### Readiness scope and remaining work
+
+| Checklist area | Status |
+|---|---|
+| Dependencies, CI and coverage | Lockfile, `npm ci`, weekly Dependabot, high/critical npm audit gate, build, lint and tests are configured. Audit and CI results must still be checked for each change. |
+| Secrets and scanning | CI signing values use Actions secrets. CodeQL has run through GitHub code scanning; verify repository alert and secret-scanning settings and inspect full history separately. A clean working-tree scan does not establish a clean history. |
+| Authentication, validation | Provider OAuth and import parsing run in the browser. Review provider permissions, endpoint overrides, input validation and browser-storage risks before deployment with sensitive data. |
+| Observability | Server logs, metrics, health endpoints and server error tracking are N/A: this repository has no application server. Hosting availability monitoring and privacy-preserving client error reporting are operator decisions and are not configured here. |
+| Environments | Local development and GitHub Pages production are supported; a separate staging deployment is not configured. |
+| Reliability | Server graceful shutdown is N/A for a static site. Provider requests currently have no application-level timeout or retry policy; load and hosting capacity must be assessed for the deployment. |
+| Native releases | Mobile builds have platform-specific signing and availability limitations described below; they are not equivalent to a verified production store release. |
 
 ## Native Apps
 

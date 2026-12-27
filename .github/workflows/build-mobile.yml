@@ -26,9 +26,6 @@ name: Build & Release Mobile Apps
 on:
   release:
     types: [published]
-  # TEMPORARY: verify the Capacitor 8 builds on this branch; removed before merge.
-  push:
-    branches: [copilot/update-dependencies]
 
 permissions:
   contents: write   # needed to upload release assets
@@ -54,7 +51,7 @@ jobs:
           node-version: "26"
           cache: "npm"
 
-      # Capacitor 8's Android library is compiled with source/target
+      # Capacitor 9's Android library is compiled with source/target
       # compatibility 21, so anything older fails with
       # "error: invalid source release: 21".
       - name: Set up JDK 21
@@ -154,7 +151,7 @@ jobs:
       - name: Build web assets
         run: npm run build
 
-      # Capacitor 8 generates a Swift Package Manager project (no Podfile or
+      # Capacitor 9 generates a Swift Package Manager project (no Podfile or
       # .xcworkspace); xcodebuild resolves the packages itself.
       - name: Add iOS platform
         run: |
