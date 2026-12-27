@@ -2,23 +2,17 @@
 
 ## Supported Versions
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
-
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+Security fixes are applied to the current `main` branch. Older releases are not
+maintained separately.
 
 ## Reporting a Vulnerability
 
-Use this section to tell people how to report a vulnerability.
-
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+Please use [GitHub's private vulnerability reporting](https://github.com/charles2ke/Workout/security/advisories/new)
+if available. If it is unavailable, contact the repository owner privately
+through GitHub before disclosing details publicly. Include affected versions,
+reproduction steps, impact, and suggested mitigation where possible. Do not
+include real credentials or health data. Maintainers will assess the report,
+coordinate a fix and disclosure, and communicate progress through the report.
 
 ## Repository security acceptance
 
@@ -35,3 +29,10 @@ refs before scanning. GitHub-side retained or deleted content may not be
 available in a clone, so review GitHub's scanning coverage separately. Treat
 any exposed credential as compromised and revoke or rotate it; removing it from
 the repository does not invalidate it.
+
+The app is a public browser client: tokens, health records, API settings and any
+entered client secret are stored in browser local storage and accessible to
+scripts running on that origin and to users of the browser profile. A client
+secret entered here cannot be kept confidential. Use a public OAuth client or a
+properly secured backend where a confidential client is required. Only configure
+trusted HTTPS provider or proxy endpoints; they receive credentials or tokens.

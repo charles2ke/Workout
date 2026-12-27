@@ -62,6 +62,6 @@ jobs:
           else
             gh release create "$TAG" "$ASSET" \
               --title "Release $TAG" \
-              --notes "Static site package for release \`$TAG\`." \
+              --generate-notes \
               --verify-tag
           fi
