@@ -215,6 +215,7 @@ bit-for-bit reproducible.
 
 Publishing a GitHub Release triggers `build-mobile.yml`. The Android and iOS/iPadOS shells wrap the
 same `dist/` output; the watchOS and Garmin apps are built from their own native sources:
+the iOS/watchOS job requires the GitHub-hosted `xcode-27` runner for Capacitor 9.
 
 | Platform | Output | Notes |
 |---|---|---|
