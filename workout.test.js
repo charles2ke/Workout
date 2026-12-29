@@ -1310,4 +1310,166 @@ describe("workout.js", () => {
       expect(document.getElementById("history-list").firstElementChild.textContent).toContain("Workout");
     });
   });
+
+  describe("program editor, sets, units and calculator", () => {
+    const byId = (id) => document.getElementById(id);
+    const editor = () => byId("program-editor");
+    const find = (selector) => editor().querySelector(selector);
+    const cardNames = () => [...document.querySelectorAll(".day-section.active .exercise-title")].map(({ textContent }) => textContent);
+    const card = () => document.querySelector(".day-section.active .exercise-card");
+    const stored = (key) => JSON.parse(localStorage.getItem(key));
+    const entry = () => Object.values(stored("workoutLog"))[0].entries[card().dataset.exerciseKey];
+    const change = (element, value) => {
+      element.value = value;
+      dispatchChange(element);
+    };
+    const type = (id, value) => {
+      byId(id).value = value;
+      byId(id).dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const editorStatus = () => find("[role=status]").textContent;
+
+    beforeEach(() => {
+      window.confirm = jest.fn(() => true);
+      resetAndLoad();
+      document.querySelector('.tab-btn[data-day="mon"]').click();
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    test("the editor follows the selected day", () => {
+      expect(find("h3").textContent).toBe(document.querySelector(".day-section.active .day-title").textContent);
+      document.querySelector('.tab-btn[data-day="tue"]').click();
+      expect(find("h3").textContent).toBe(document.querySelector(".day-section.active .day-title").textContent);
+    });
+
+    test("swapping, moving, removing and adding update the cards and are saved", () => {
+      const [first, second] = cardNames();
+      change(find("[data-swap-choice]"), "dumbbell-bench-press");
+      find("[data-action=swap]").click();
+      expect(cardNames()).toEqual(["Dumbbell Bench Press", second]);
+      expect(document.activeElement).toBe(find("h3"));
+      find("[data-action=down]").click();
+      expect(cardNames()).toEqual([second, "Dumbbell Bench Press"]);
+      editor().querySelectorAll("[data-action=up]")[1].click();
+      find("[data-action=remove]").click();
+      expect(cardNames()).toEqual([second]);
+      change(find("[data-add-choice]"), "plank");
+      find("[data-add-exercise]").click();
+      expect(cardNames()).toEqual([second, "Plank"]);
+      expect(stored("program").days.mon).toHaveLength(2);
+
+      window.confirm.mockReturnValueOnce(false);
+      find("[data-restore-program]").click();
+      expect(cardNames()).toEqual([second, "Plank"]);
+      find("[data-restore-program]").click();
+      expect(cardNames()).toEqual([first, second]);
+      expect(editorStatus()).toBe("Original program restored.");
+    });
+
+    test("the equipment filter narrows the choices, down to none", () => {
+      change(find("[data-editor-equipment]"), "kettlebell");
+      expect([...find("[data-add-choice]").options].every(({ text }) => text.includes("(kettlebell)"))).toBe(true);
+      // Use up everything that matches.
+      while (!find("[data-add-exercise]").disabled) find("[data-add-exercise]").click();
+      expect(find("[data-action=swap]").disabled).toBe(true);
+    });
+
+    test("sets, target and grouping are adjusted in place", () => {
+      change(find("[data-item-field=rounds]"), "5");
+      expect(card().textContent).toContain("5 Sets");
+      change(find("[data-item-field=rounds]"), "0");
+      expect(find("[data-item-field=rounds]").value).toBe("3");
+      editor().querySelectorAll("[data-item-field=group]").forEach((select) => change(select, "A"));
+      expect(card().querySelector(".exercise-group").textContent).toContain("Superset A");
+      expect(editorStatus()).toBe("Saved.");
+      // Not one of the per-exercise fields.
+      dispatchChange(find(".editor-list"));
+    });
+
+    test("custom exercises can be created and deleted", () => {
+      const form = find("[data-custom-form]");
+      const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      submit();
+      expect(editorStatus()).toContain("name");
+      form.elements.namedItem("name").value = "Ring Rows";
+      form.querySelector("[type=submit]").click();
+      expect(cardNames()).toContain("Ring Rows");
+      expect(form.elements.namedItem("name").value).toBe("");
+
+      window.confirm.mockReturnValueOnce(false);
+      find("[data-delete-custom]").click();
+      expect(cardNames()).toContain("Ring Rows");
+      find("[data-delete-custom]").click();
+      expect(cardNames()).not.toContain("Ring Rows");
+      find("h3").click();
+    });
+
+    test("a program that cannot be saved is reported", () => {
+      jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+      find("[data-action=remove]").click();
+      expect(editorStatus()).toContain("Could not save");
+    });
+
+    test("sets are logged one by one and totals follow", () => {
+      const totals = () => card().querySelector(".log-fields [data-log-field=weight]");
+      const field = (name, index = 0) => card().querySelectorAll(`[data-set-field=${name}]`)[index];
+      card().querySelector("[data-add-set]").click();
+      expect(document.activeElement).toBe(field("reps"));
+      change(field("weight"), "60");
+      change(field("reps"), "8");
+      change(field("rpe"), "8.5");
+      expect(totals().value).toBe("60");
+      expect(totals().disabled).toBe(true);
+
+      card().querySelector("[data-add-set]").click();
+      change(field("type", 1), "drop");
+      change(field("rpe", 1), "11");
+      expect(field("rpe", 1).classList).toContain("is-invalid");
+      expect(entry().setList).toEqual([
+        { type: "working", reps: 8, weight: 60, rpe: 8.5 },
+        { type: "drop", reps: 8, weight: 60, rpe: null }
+      ]);
+
+      card().querySelectorAll("[data-remove-set]")[1].click();
+      card().querySelector("[data-remove-set]").click();
+      expect(entry()).toEqual({ done: false, sets: 1, reps: 8, weight: 60 });
+      expect(totals().disabled).toBe(false);
+    });
+
+    test("pounds are used throughout and stored as kilograms", () => {
+      resetAndLoad({ storageData: { units: "lb" } });
+      expect(byId("weight-input").value).toBe("169.8");
+      expect(byId("weight-input").getAttribute("aria-label")).toBe("Weight in pounds");
+      type("name-input", "Asha");
+      expect(stored("profile").weight).toBe("77");
+      type("weight-input", "150");
+      expect(stored("profile").weight).toBe("68.039");
+      type("weight-input", "");
+      expect(stored("profile").weight).toBe("");
+      change(card().querySelector("[data-log-field=weight]"), "45");
+      expect(entry().weight).toBe(20.412);
+      expect(byId("plate-bar").value).toBe("45");
+    });
+
+    test("the calculator shows plates and warm-up sets", () => {
+      type("plate-target", "101");
+      expect(byId("plate-result").textContent).toBe("101 kg: 25 + 15 per side (makes 100 kg)");
+      expect(byId("warmup-list").firstElementChild.textContent).toContain("20 kg — empty bar");
+      for (const [target, bar] of [["10", "20"], ["100", ""], ["100", "-1"], ["5000", "20"], ["", "20"]]) {
+        byId("plate-target").value = target;
+        type("plate-bar", bar);
+        expect(byId("plate-result").textContent).toContain("Enter a target");
+        expect(byId("warmup-list").children).toHaveLength(0);
+      }
+    });
+
+    test("picks up a log changed in another tab", () => {
+      const storageEvent = (key) => window.dispatchEvent(Object.assign(new Event("storage"), { key }));
+      localStorage.setItem("workoutLog", JSON.stringify({ "2026-09-01": { dayId: "tue", entries: { plank: { done: true } } } }));
+      storageEvent("other");
+      expect(byId("history-list").children).toHaveLength(0);
+      storageEvent("workoutLog");
+      expect(byId("history-list").querySelector("a").getAttribute("href")).toBe("progress.html#2026-09-01");
+    });
+  });
 });

@@ -585,7 +585,7 @@
   gap: 8px;
 }
 
-.history-head h2 {
+.history-panel h2 {
   font-size: 1.05rem;
   color: var(--accent);
 }
@@ -734,7 +734,7 @@
 .chart svg {
   display: block;
   width: 100%;
-  max-width: 720px;
+  max-width: 600px;
   height: auto;
 }
 
@@ -750,7 +750,12 @@
 
 .chart-label {
   fill: var(--text-muted);
-  font-size: 13px;
+  font-size: 11px;
+}
+
+/* The chart scales down with the screen; its labels must not. */
+@media (max-width: 640px) {
+  .chart-label { font-size: 17px; }
 }
 
 .chart-table {
@@ -796,4 +801,8 @@
 .calendar-day:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
+}
+
+#program-editor details {
+  margin-bottom: 16px;
 }

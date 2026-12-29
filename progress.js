@@ -55,7 +55,7 @@ function setStatus(element, message, state) {
 }
 
 // ===== Charts =====
-const CHART = { width: 640, height: 240, left: 56, right: 16, top: 16, bottom: 32 };
+const CHART = { width: 480, height: 200, left: 76, right: 12, top: 16, bottom: 32 };
 
 function createSvg(tag, attrs, text) {
   const element = document.createElementNS("http://www.w3.org/2000/svg", tag);
