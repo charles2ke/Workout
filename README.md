@@ -13,8 +13,9 @@ A lightweight, dependency-free weekly workout planner. No frameworks, no bundler
 ## Pages
 
 - **Workout Program** (`workout.html`) — the 7-day training plan
+- **Progress** (`progress.html`) — charts, personal records, training calendar, past-session editor and body measurements
 - **My Fitness** (`fitness.html`) — health dashboard that connects to the Google Health and Garmin APIs (or imports their export files)
-- **Settings** (`settings.html`) — display options for the workout program page
+- **Settings** (`settings.html`) — display options, weight unit, backup and CSV import/export
 
 ## Features
 
@@ -23,18 +24,39 @@ A lightweight, dependency-free weekly workout planner. No frameworks, no bundler
 - **7-day program** — structured daily workouts covering upper body push/pull, lower body, active recovery, hypertrophy, posterior chain, full-body conditioning, and rest
 - **Exercise cards** — each card shows sets/reps, difficulty, coaching notes, and an animated inline SVG illustration of the movement
 - **Workout videos** — choose a movement under **Video demos** on any exercise card to watch without leaving the plan. YouTube loads only when you open a demo and requires an internet connection; the exercise illustrations remain available offline.
+- **Editable program** — **Edit this day's program** swaps, adds, removes and reorders exercises and changes sets, target, rest and superset/circuit grouping. Swap suggestions list the same muscle group first and can be limited to the equipment you have. **Restore original program** brings the 7-day plan back in one action
+- **Custom exercises** — add your own movements; they stay in the library (and keep their history) after restoring the original program
+- **Plate & warm-up calculator** — plates per side and a warm-up ramp for a target weight and bar, offline
 - **Rest timer** — a configurable countdown at the top of the page, plus a per-exercise timer on every card that starts the exercise's own rest interval after each round and counts the rounds down to the last one, with an audio notification tone when rest is complete
 - **Editable profile** — inline fields for name, age, ethnicity, height, and weight, persisted in `localStorage`
 - **Sets & reps counters** — the sets and reps logged for an exercise are stepped up or down with − / + buttons instead of typing
+- **Set details** — optionally log each set with its type (working, warm-up, drop, failure), reps, weight and RPE. Warm-ups never count towards totals or records
+- **kg or lb** — chosen on the settings page and applied to logging, progression, charts, measurements and the profile. Weights are always stored in kilograms, so switching never alters the history
 - **Display toggles** — on the settings page: show/hide exercise notes and difficulty labels, and turn exercise animations on/off (animations are also disabled automatically when the system prefers reduced motion)
 - **Workout logging** — tick each exercise done and record the sets, reps and weight you actually performed; every day's session is stored in `localStorage` under the local calendar date
-- **Progression** — each card shows "Last time: 3×8 @ 20 kg" from your most recent logged session of that exercise, so there is always a number to beat
+- **Progression** — each card shows "Last time: 3×8 @ 20 kg" from your most recent logged session of that exercise, so there is always a number to beat, plus a suggestion for next time: add weight after reaching the top of the rep range in every set, or deload after falling short twice in a row
 - **Progress & history** — a per-day "Today: 2 of 6 exercises" line, a current-streak counter, a rolling history of recent sessions, and a "Clear today's log" reset
 - **Installable / offline** — a web app manifest with 192×192 and 512×512 raster icons plus a cache-first service worker app shell, so the program works in a gym with no signal and can be installed to the home screen
 - **Copy to clipboard** — one-click copy of exercise details for sharing
 - **Keyboard navigation** — full arrow-key support on the day tabs (ARIA tablist pattern)
 - **Accessibility** — skip link, ARIA roles, live regions, and focus-visible styles throughout
 - **Responsive** — mobile-first layout with a print stylesheet
+
+### Progress
+
+- **Charts and personal records** — estimated 1RM (Epley), heaviest weight, volume and total reps per exercise, calculated from the existing log every time, so they stay right after a correction
+- **Calendar and session editor** — pick any past day to correct, add or remove exercises, or delete the session
+- **Body measurements** — weight and body-fat trend
+- **Reminders** — downloads a calendar file (`.ics`) with a weekly alert per training day for your own calendar app
+
+### Backup, export and import
+
+On the settings page, all processed in the browser:
+
+- **JSON backup** — profile, workout log, program, custom exercises, measurements, settings and imported fitness data in one file. Restoring replaces what is on the device. Provider sign-ins and API settings are deliberately left out, and the file is not encrypted
+- **CSV** — the workout history for a spreadsheet, one row per set (or per exercise when only totals were logged), with weights in both kg and lb. Importing accepts this app's own CSV and files in the Strong and Hevy column layouts; entries you already logged are kept, and unknown exercises become custom ones
+
+Apple Health, progress photos and syncing between devices are not supported.
 
 ### My Fitness
 
@@ -78,9 +100,15 @@ endpoints receive access tokens. Avoid shared browser profiles for health data.
 index.html         redirects to workout.html
 workout.html, workout.js  7-day training program (UI)
 fitness.html, fitness.js  health dashboard (UI)
-settings.html, settings.js  display settings for the program page (UI)
+progress.html, progress.js  charts, calendar, session editor, measurements (UI)
+settings.html, settings.js  display settings, units, backup, CSV (UI)
 common.js          storage, date-key and DOM helpers shared by both pages
 workout-log.js     workout log: entries, progression, streak, history (pure)
+program.js         the 7-day plan, exercise library and program edits (pure)
+program-editor.js  the "Edit this day's program" panel (UI)
+training-core.js   statistics, records, suggestions, calculators, calendar (pure)
+log-ui.js          sets/reps/weight/RPE controls shared by program and progress pages (UI)
+backup.js          JSON backup and CSV export/import
 fitness-core.js    parsing, CSV/JSON import, provider adapters, summaries (pure)
 styles.css         shared styles; workout.css / fitness.css are page-specific
 manifest.webmanifest, icon.svg, icon-192.png, icon-512.png  PWA icons and metadata
@@ -144,8 +172,8 @@ npm test
 npm run test:coverage
 ```
 
-`jest.config.js` enforces 100% line, branch, function and statement coverage for `common.js`,
-`workout-log.js`, `fitness-core.js`, `workout.js`, `fitness.js` and `settings.js`, so anything extracted into a new
+`jest.config.js` enforces 100% line, branch, function and statement coverage for every page script and
+shared module (all but the service worker files), so anything extracted into a new
 module must be added there too.
 
 ### End-to-end tests (Playwright)

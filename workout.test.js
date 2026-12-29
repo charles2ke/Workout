@@ -57,6 +57,9 @@ function loadModule() {
 
 function resetAndLoad({ restSecondsValue, storageData } = {}) {
   jest.resetModules();
+  // Some tests mutate the plan, so every load needs a fresh copy of it.
+  delete window.WorkoutProgram;
+  delete window.ProgramEditor;
   localStorage.clear();
   if (storageData) {
     Object.entries(storageData).forEach(([k, v]) =>

@@ -131,7 +131,8 @@ jobs:
               '`13` Exercise animation · `14` Animation off · `15` Exercise logged · `16` Log cleared',
               '`17` Progression target · `18` Offline clean URL · `19` Offline My Fitness · `20` Fitness initial · `21` Google sample',
               '`22` Both sources · `23` CSV import · `24` Import error · `25` Disconnected · `26` Page navigation',
-              '`27` API settings · `28` Sync error',
+              '`27` API settings · `28` Sync error · `29` Edited program · `30` Set details · `31` Calculator',
+              '`32` Progress charts · `33` Session editor · `34` Body measurements · `35` Backup restored · `36` Pounds · `37` Progress on a phone',
             ].join('\n');
 
             // Update or create the comment (keep one sticky comment per PR)

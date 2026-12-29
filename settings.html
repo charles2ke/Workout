@@ -16,11 +16,12 @@
   <div class="container">
     <header>
       <h1>Settings</h1>
-      <p class="page-subtitle">Choose what the workout program shows while you train.</p>
+      <p class="page-subtitle">Choose what you see while you train, and keep your data safe.</p>
     </header>
 
     <nav class="page-nav" aria-label="Site pages">
       <a href="workout.html">Workout Program</a>
+      <a href="progress.html">Progress</a>
       <a href="fitness.html">My Fitness</a>
       <a href="settings.html" aria-current="page">Settings</a>
     </nav>
@@ -36,15 +37,53 @@
           </div>
           <p id="settings-status" class="timer-status" role="status">Saved automatically on this device.</p>
         </article>
+        <article class="control-card">
+          <h2>Units</h2>
+          <label class="log-field">Weights in <select id="unit-select" class="log-select">
+            <option value="kg">Kilograms (kg)</option>
+            <option value="lb">Pounds (lb)</option>
+          </select></label>
+          <p id="unit-status" class="timer-status" role="status">Applies to logging, suggestions, charts and your profile. Existing entries are converted for display only.</p>
+        </article>
+        <article class="control-card">
+          <h2>Backup &amp; Restore</h2>
+          <p class="hint">One file with your profile, workout log, program, measurements, settings and imported fitness data. Google and Garmin sign-ins are not included. The file is not encrypted.</p>
+          <div class="editor-row">
+            <button type="button" class="button" id="export-backup">Export backup (JSON)</button>
+            <label class="button secondary file-button">Restore from file
+              <input type="file" id="import-backup" class="sr-only" accept=".json,application/json"></label>
+          </div>
+          <details>
+            <summary>Restore from pasted text</summary>
+            <textarea id="backup-text" class="backup-text" rows="4" aria-label="Backup text"></textarea>
+            <button type="button" class="button secondary" id="restore-text">Restore pasted backup</button>
+          </details>
+          <p id="backup-status" class="timer-status" role="status"></p>
+        </article>
+        <article class="control-card">
+          <h2>Workout History as CSV</h2>
+          <p class="hint">Opens in any spreadsheet. Import also reads CSV files from Strong and Hevy; days and exercises you already logged are kept as they are.</p>
+          <div class="editor-row">
+            <button type="button" class="button" id="export-csv">Export history (CSV)</button>
+            <label class="button secondary file-button">Import CSV
+              <input type="file" id="import-csv" class="sr-only" accept=".csv,text/csv"></label>
+          </div>
+          <p id="csv-status" class="timer-status" role="status"></p>
+        </article>
       </section>
     </main>
 
     <footer>
-      <p>Settings are stored in this browser only and apply to the workout program page.</p>
+      <p>Settings are stored in this browser only — export a backup before clearing browser data or changing phone.</p>
     </footer>
   </div>
 
   <script src="common.js"></script>
+  <script src="workout-log.js"></script>
+  <script src="program.js"></script>
+  <script src="training-core.js"></script>
+  <script src="fitness-core.js"></script>
+  <script src="backup.js"></script>
   <script src="settings.js"></script>
   <script src="sw-register.js"></script>
 </body>

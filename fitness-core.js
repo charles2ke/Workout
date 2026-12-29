@@ -69,7 +69,7 @@ function normalizeRecord(raw) {
   };
 }
 
-function splitCsvRows(text) {
+function splitCsvRows(text, delimiter = ",") {
   const rows = [];
   let cells = [];
   let current = "";
@@ -106,7 +106,7 @@ function splitCsvRows(text) {
       quoted = true;
       cellQuoted = true;
       rowHasValue = true;
-    } else if (char === ",") {
+    } else if (char === delimiter) {
       rowHasValue = true;
       pushCell();
     } else if (char === "\n") {

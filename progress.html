@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Training Progress</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="workout.css">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="theme-color" content="#0f172a">
+</head>
+<body>
+  <a href="#progress-content" class="skip-link">Skip to main content</a>
+  <div class="container">
+    <header>
+      <h1>Training Progress</h1>
+      <p class="page-subtitle">Charts, records and past sessions, worked out from your own log on this device.</p>
+    </header>
+
+    <nav class="page-nav" aria-label="Site pages">
+      <a href="workout.html">Workout Program</a>
+      <a href="progress.html" aria-current="page">Progress</a>
+      <a href="fitness.html">My Fitness</a>
+      <a href="settings.html">Settings</a>
+    </nav>
+
+    <main id="progress-content">
+      <section class="history-panel" aria-labelledby="chart-heading">
+        <h2 id="chart-heading">Exercise progress</h2>
+        <p id="chart-empty" class="empty-state">Log reps or weight for an exercise and its chart appears here.</p>
+        <div id="chart-panel" hidden>
+          <div class="editor-row">
+            <label class="log-field">Exercise <select id="chart-exercise" class="log-select"></select></label>
+            <label class="log-field">Show <select id="chart-metric" class="log-select"></select></label>
+          </div>
+          <h3>Personal records</h3>
+          <ul id="record-list" class="history-list"></ul>
+          <div id="exercise-chart" class="chart"></div>
+        </div>
+      </section>
+
+      <section class="history-panel" aria-labelledby="calendar-heading">
+        <div class="history-head">
+          <h2 id="calendar-heading">Calendar</h2>
+          <div class="editor-row">
+            <button type="button" class="button secondary" id="previous-month" aria-label="Previous month">←</button>
+            <strong id="calendar-month" aria-live="polite"></strong>
+            <button type="button" class="button secondary" id="next-month" aria-label="Next month">→</button>
+          </div>
+        </div>
+        <table class="calendar" aria-labelledby="calendar-heading">
+          <thead>
+            <tr><th scope="col">Mon</th><th scope="col">Tue</th><th scope="col">Wed</th><th scope="col">Thu</th><th scope="col">Fri</th><th scope="col">Sat</th><th scope="col">Sun</th></tr>
+          </thead>
+          <tbody id="calendar-body"></tbody>
+        </table>
+        <p class="hint">Pick a day to view, correct or add to its session.</p>
+      </section>
+
+      <section class="history-panel" id="session-editor" aria-labelledby="session-heading">
+        <div class="history-head">
+          <h2 id="session-heading" tabindex="-1"></h2>
+          <button type="button" class="button danger" id="delete-session">Delete session</button>
+        </div>
+        <div id="session-cards"></div>
+        <div class="editor-row">
+          <label class="log-field">Exercise to add <select id="session-exercise" class="log-select"></select></label>
+          <button type="button" class="button" id="add-session-exercise">Add to session</button>
+        </div>
+        <p id="session-status" class="timer-status" role="status"></p>
+      </section>
+
+      <section class="history-panel" aria-labelledby="body-heading">
+        <h2 id="body-heading">Body measurements</h2>
+        <form id="body-form" class="editor-row">
+          <label class="log-field">Date <input type="date" id="body-date" class="log-input wide" required></label>
+          <label class="log-field">Weight (<span data-unit>kg</span>) <input type="number" id="body-weight" class="log-input" step="0.1" inputmode="decimal"></label>
+          <label class="log-field">Body fat (%) <input type="number" id="body-fat" class="log-input" min="1" max="75" step="0.1" inputmode="decimal"></label>
+          <button type="submit" class="button">Save measurement</button>
+        </form>
+        <p id="body-status" class="timer-status" role="status"></p>
+        <div id="weight-chart" class="chart"></div>
+        <div id="fat-chart" class="chart"></div>
+        <ul id="body-list" class="history-list" aria-label="Saved measurements"></ul>
+      </section>
+
+      <section class="history-panel" aria-labelledby="reminder-heading">
+        <h2 id="reminder-heading">Training reminders</h2>
+        <p class="hint">Adds a weekly event with an alert for every training day to your own calendar app, so reminders work with this app closed.</p>
+        <div class="editor-row">
+          <label class="log-field">Time <input type="time" id="reminder-time" class="log-input wide" value="18:00" required></label>
+          <button type="button" class="button" id="download-reminders">Get calendar file (.ics)</button>
+        </div>
+        <p id="reminder-status" class="timer-status" role="status"></p>
+      </section>
+    </main>
+
+    <footer>
+      <p>Estimated 1RM uses the Epley formula and is a guide, not a tested maximum. Warm-up sets are left out of every figure.</p>
+    </footer>
+  </div>
+
+  <script src="common.js"></script>
+  <script src="workout-log.js"></script>
+  <script src="program.js"></script>
+  <script src="training-core.js"></script>
+  <script src="log-ui.js"></script>
+  <script src="progress.js"></script>
+  <script src="sw-register.js"></script>
+</body>
+</html>

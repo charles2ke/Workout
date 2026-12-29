@@ -104,6 +104,82 @@ function formatNumber(value, decimals = 0) {
   });
 }
 
+// Weights are always stored in kilograms; the unit is purely a display and
+// input preference, so switching it never rewrites the history.
+const UNIT_KEY = "units";
+const KG_PER_LB = 0.45359237;
+
+function loadUnit() {
+  return storage.get(UNIT_KEY, "kg") === "lb" ? "lb" : "kg";
+}
+
+function saveUnit(unit) {
+  return storage.set(UNIT_KEY, unit === "lb" ? "lb" : "kg");
+}
+
+function toDisplayWeight(kilograms, unit) {
+  return unit === "lb" ? round(kilograms / KG_PER_LB, 1) : round(kilograms, 2);
+}
+
+// Three decimals (one gram) is enough for a pound value to survive the trip to
+// kilograms and back unchanged.
+function toKilograms(value, unit) {
+  return unit === "lb" ? round(value * KG_PER_LB, 3) : value;
+}
+
+// Hands a generated file to the user and resolves to a sentence describing what
+// happened. Web views in the native shells ignore download links, so those use
+// the share sheet, or the clipboard where sharing files is not supported.
+async function saveTextFile(name, type, text) {
+  if (!window.Capacitor?.isNativePlatform?.()) {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const link = createElement("a", { attrs: { href: url, download: name } });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return `Download started: ${name}`;
+  }
+
+  const files = [new File([text], name, { type })];
+  if (navigator.canShare?.({ files })) {
+    try {
+      await navigator.share({ files });
+      return `Shared ${name}`;
+    } catch {
+      return "Sharing was cancelled — nothing was saved.";
+    }
+  }
+
+  try {
+    await navigator.clipboard.writeText(text);
+    return `This app cannot save files here, so the contents of ${name} were copied to the clipboard. Paste them somewhere safe.`;
+  } catch {
+    return `Could not save ${name} on this device.`;
+  }
+}
+
+const navigation = {
+  /* istanbul ignore next -- real navigation is not exercised under jsdom */
+  reload() {
+    window.location.reload();
+  }
+};
+
+// The back/forward cache brings a page back exactly as it was left, including
+// data another page has since changed. Reloads in that case, so the page never
+// shows, or saves over newer data with, an old copy.
+function reloadIfOutdated(keys) {
+  const signature = () => JSON.stringify(keys.map((key) => storage.get(key, null)));
+  let hidden = null;
+  window.addEventListener("pagehide", () => {
+    hidden = signature();
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted && hidden !== signature()) navigation.reload();
+  });
+}
+
 // Small DOM builder so the render code stays readable without innerHTML.
 function createElement(tag, options = {}) {
   const element = document.createElement(tag);
@@ -128,6 +204,14 @@ const WorkoutCommon = {
   round,
   toNumber,
   formatNumber,
+  UNIT_KEY,
+  loadUnit,
+  saveUnit,
+  toDisplayWeight,
+  toKilograms,
+  saveTextFile,
+  navigation,
+  reloadIfOutdated,
   createElement
 };
 
