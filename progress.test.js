@@ -239,6 +239,59 @@ describe("progress.js", () => {
     expect(byId("body-status").textContent).toContain("Could not save");
   });
 
+  test("a failed measurement addition stays out of the charts and later saves", () => {
+    load();
+    const save = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    byId("body-weight").value = "80";
+    fire(byId("body-form"), "submit");
+    expect(stored("bodyMeasurements")).toBeNull();
+    expect(byId("body-list").children).toHaveLength(0);
+    expect(byId("weight-chart").children).toHaveLength(0);
+    expect(byId("body-status").className).toContain("error");
+
+    save.mockRestore();
+    byId("body-fat").value = "25";
+    fire(byId("body-form"), "submit");
+    expect(stored("bodyMeasurements")[today]).toEqual({ weight: null, bodyFat: 25 });
+    expect(byId("weight-chart").children).toHaveLength(0);
+  });
+
+  test("a failed measurement correction retains the previous value for later merges", () => {
+    const measurements = { [today]: { weight: 70, bodyFat: 20 } };
+    load({ bodyMeasurements: measurements });
+    const save = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    byId("body-weight").value = "80";
+    fire(byId("body-form"), "submit");
+    expect(stored("bodyMeasurements")).toEqual(measurements);
+    expect(byId("body-list").textContent).toContain("70 kg · 20% body fat");
+    expect(byId("weight-chart").querySelector("svg").getAttribute("aria-label")).toContain("70 kg");
+
+    save.mockRestore();
+    byId("body-fat").value = "25";
+    fire(byId("body-form"), "submit");
+    expect(stored("bodyMeasurements")[today]).toEqual({ weight: 70, bodyFat: 25 });
+  });
+
+  test("a failed measurement deletion stays visible and survives a later save", () => {
+    const measurements = { [ago(1)]: { weight: 70, bodyFat: 20 } };
+    load({ bodyMeasurements: measurements });
+    const save = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    document.querySelector("[data-delete-measurement]").click();
+    expect(stored("bodyMeasurements")).toEqual(measurements);
+    expect(byId("body-list").textContent).toContain(`${ago(1)} · 70 kg · 20% body fat`);
+    expect(byId("weight-chart").querySelector("svg").getAttribute("aria-label")).toContain("70 kg");
+    expect(byId("body-status").textContent).toBe("Could not save in this browser.");
+    expect(byId("body-status").className).toContain("error");
+
+    save.mockRestore();
+    byId("body-weight").value = "75";
+    fire(byId("body-form"), "submit");
+    expect(stored("bodyMeasurements")).toEqual({
+      ...measurements,
+      [today]: { weight: 75, bodyFat: null }
+    });
+  });
+
   test("reloads measurements from storage events before later edits", () => {
     load({ bodyMeasurements: { [today]: { weight: 70, bodyFat: 20 } } });
     localStorage.setItem("bodyMeasurements", JSON.stringify({ [today]: { weight: 80, bodyFat: 25 } }));

@@ -344,8 +344,8 @@ function renderMeasurements() {
 }
 
 function storeMeasurements(next, message) {
-  measurements = next;
-  const saved = Training.saveMeasurements(measurements);
+  const saved = Training.saveMeasurements(next);
+  if (saved) measurements = next;
   renderMeasurements();
   setStatus(bodyStatus, saved ? message : "Could not save in this browser.", saved ? "done" : "error");
 }
