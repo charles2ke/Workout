@@ -11,10 +11,10 @@
 const { storage, shiftDateKey, toNumber, toDisplayWeight, toKilograms } = (typeof window !== "undefined" && window.WorkoutCommon) || require("./common.js");
 
 /* istanbul ignore next -- browser global in the page, require() under Jest */
-const { SET_TYPES, sanitizeEntry } = (typeof window !== "undefined" && window.WorkoutLog) || require("./workout-log.js");
+const { SET_TYPES, LOG_FIELDS, MAX_SETS, validateLogValue, sanitizeEntry } = (typeof window !== "undefined" && window.WorkoutLog) || require("./workout-log.js");
 
 /* istanbul ignore next -- browser global in the page, require() under Jest */
-const { LIMITS, libraryFor, createCustomExercise, exerciseName } = (typeof window !== "undefined" && window.WorkoutProgram) || require("./program.js");
+const { LIMITS, MUSCLES, EQUIPMENT, GROUPS, libraryFor, findExercise, createCustomExercise, exerciseName } = (typeof window !== "undefined" && window.WorkoutProgram) || require("./program.js");
 
 /* istanbul ignore next -- browser global in the page, require() under Jest */
 const { dayIdFor } = (typeof window !== "undefined" && window.TrainingCore) || require("./training-core.js");
@@ -27,17 +27,142 @@ const BACKUP_APP = "7-day-workout";
 const BACKUP_VERSION = 1;
 
 const isObject = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+const isDateKey = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && shiftDateKey(value, 0) === value;
+
+function validWorkoutLog(value) {
+  if (!isObject(value)) return false;
+  return Object.entries(value).every(([dateKey, session]) => {
+    if (!isDateKey(dateKey) || !isObject(session) || !isObject(session.entries)) return false;
+    if (session.dayId !== undefined && typeof session.dayId !== "string") return false;
+    const entries = Object.entries(session.entries);
+    if (entries.length === 0) return false;
+    return entries.every(([key, entry]) =>
+      typeof key === "string" && key !== "" && validWorkoutEntry(entry)
+    );
+  });
+}
+
+function validStoredWeight(value) {
+  if (value === null || value === undefined || value === "") return true;
+  if (typeof value !== "number" && typeof value !== "string") return false;
+  const number = toNumber(value);
+  const { min, max } = LOG_FIELDS.find(({ field }) => field === "weight");
+  return number !== null && number >= min && number <= max;
+}
+
+function validStoredLogValue(field, value) {
+  if (value !== null && value !== undefined && typeof value !== "number" && typeof value !== "string") return false;
+  return validateLogValue(field, value).valid;
+}
+
+function validWorkoutEntry(entry) {
+  if (!isObject(entry)) return false;
+  if (entry.done !== undefined && typeof entry.done !== "boolean") return false;
+  if (!validStoredLogValue("sets", entry.sets) ||
+      !validStoredLogValue("reps", entry.reps) ||
+      !validStoredWeight(entry.weight) ||
+      !validStoredLogValue("rpe", entry.rpe)) return false;
+
+  if (entry.setList !== undefined) {
+    if (!Array.isArray(entry.setList) || entry.setList.length > MAX_SETS) return false;
+    for (const set of entry.setList) {
+      if (!isObject(set) ||
+          !SET_TYPES.some(({ id }) => id === set.type) ||
+          !validStoredLogValue("reps", set.reps) ||
+          !validStoredWeight(set.weight) ||
+          !validStoredLogValue("rpe", set.rpe)) return false;
+    }
+  }
+  return sanitizeEntry(entry) !== null;
+}
+
+function validProgram(value) {
+  if (!isObject(value) || !isObject(value.days) || !Array.isArray(value.customExercises)) return false;
+  const validCustomId = (id) => typeof id === "string" && id.startsWith("custom-") &&
+    id.trim() === id && id.length <= 100;
+  if (value.retiredCustomExerciseIds !== undefined &&
+      (!Array.isArray(value.retiredCustomExerciseIds) ||
+       value.retiredCustomExerciseIds.some((id) =>
+         !validCustomId(id)
+       ))) return false;
+  const customIds = new Set();
+  if (!value.customExercises.every((exercise) => {
+    if (!isObject(exercise) ||
+        !validCustomId(exercise.id) ||
+        typeof exercise.name !== "string" || exercise.name.trim() === "" ||
+        customIds.has(exercise.id)) return false;
+    if (exercise.name.length > LIMITS.name) return false;
+    for (const field of ["muscle", "equipment", "target", "difficulty", "illustration", "notes"]) {
+      if (exercise[field] !== undefined && typeof exercise[field] !== "string") return false;
+    }
+    if (exercise.muscle !== undefined && exercise.muscle !== "" && !MUSCLES.includes(exercise.muscle)) return false;
+    if (exercise.equipment !== undefined && !EQUIPMENT.includes(exercise.equipment)) return false;
+    if (exercise.target !== undefined && (!exercise.target.trim() || exercise.target.length > LIMITS.target)) return false;
+    if (exercise.notes !== undefined && exercise.notes.length > LIMITS.notes) return false;
+    if (exercise.rounds !== undefined &&
+        (!Number.isInteger(exercise.rounds) || exercise.rounds < LIMITS.rounds.min || exercise.rounds > LIMITS.rounds.max)) return false;
+    if (exercise.restSeconds !== undefined &&
+        (!Number.isInteger(exercise.restSeconds) || exercise.restSeconds < LIMITS.restSeconds.min || exercise.restSeconds > LIMITS.restSeconds.max)) return false;
+    if (exercise.custom !== undefined && typeof exercise.custom !== "boolean") return false;
+    if (exercise.csvIdentity !== undefined &&
+        (typeof exercise.csvIdentity !== "string" || !exercise.csvIdentity ||
+         exercise.csvIdentity.trim() !== exercise.csvIdentity || exercise.csvIdentity.length > 256)) return false;
+    customIds.add(exercise.id);
+    return true;
+  })) return false;
+  const retired = new Set(value.retiredCustomExerciseIds || []);
+  if ([...customIds].some((id) => retired.has(id))) return false;
+
+  const dayIds = new Set(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]);
+  if (!Object.entries(value.days).every(([dayId, items]) => {
+    if (!dayIds.has(dayId) || !Array.isArray(items)) return false;
+    const seen = new Set();
+    return items.every((item) => {
+      if (!isObject(item) || typeof item.id !== "string" ||
+          !findExercise(value, item.id) ||
+          seen.has(item.id)) return false;
+      seen.add(item.id);
+      if (item.rounds !== undefined &&
+          (!Number.isInteger(item.rounds) || item.rounds < LIMITS.rounds.min || item.rounds > LIMITS.rounds.max)) return false;
+      if (item.restSeconds !== undefined &&
+          (!Number.isInteger(item.restSeconds) || item.restSeconds < LIMITS.restSeconds.min || item.restSeconds > LIMITS.restSeconds.max)) return false;
+      if (item.target !== undefined &&
+          (typeof item.target !== "string" || !item.target.trim() || item.target.length > LIMITS.target)) return false;
+      if (item.group !== undefined && item.group !== "" && !GROUPS.includes(item.group)) return false;
+      return true;
+    });
+  })) return false;
+
+  return true;
+}
+
+function validMeasurements(value) {
+  if (!isObject(value)) return false;
+  return Object.entries(value).every(([dateKey, measurement]) => {
+    if (!isDateKey(dateKey) || !isObject(measurement)) return false;
+    const validField = (field, min, max) => {
+      const value = measurement[field];
+      if (value === null || value === undefined) return true;
+      return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
+    };
+    const weightValid = validField("weight", 1, 500);
+    const bodyFatValid = validField("bodyFat", 1, 75);
+    const hasWeight = typeof measurement.weight === "number";
+    const hasBodyFat = typeof measurement.bodyFat === "number";
+    return weightValid && bodyFatValid && (hasWeight || hasBodyFat);
+  });
+}
 
 // The keys that make up "my data", each with the check a backup must pass. The
 // provider sign-ins (fitnessAuthTokens, fitnessApiSettings) are left out on
 // purpose: a backup file gets copied around and must not contain credentials.
 const BACKUP_KEYS = {
   profile: isObject,
-  workoutLog: isObject,
+  workoutLog: validWorkoutLog,
   prefs: isObject,
   units: (value) => value === "kg" || value === "lb",
-  program: isObject,
-  bodyMeasurements: isObject,
+  program: validProgram,
+  bodyMeasurements: validMeasurements,
   timerSeconds: Number.isFinite,
   fitnessSources: (value) => isObject(value) && Object.values(value).every((source) =>
     isObject(source) && (source.records === undefined || (Array.isArray(source.records) && source.records.every(isObject)))
@@ -81,18 +206,30 @@ function parseBackup(text) {
 }
 
 function writeBackupKeys(data) {
-  return Object.keys(BACKUP_KEYS)
-    .map((key) => (data[key] === undefined ? storage.remove(key) : storage.set(key, data[key])))
-    .every(Boolean);
+  const successful = [];
+  for (const key of Object.keys(BACKUP_KEYS)) {
+    const ok = data[key] === undefined ? storage.remove(key) : storage.set(key, data[key]);
+    if (!ok) return successful;
+    successful.push(key);
+  }
+  return null;
 }
 
 // Replaces the data on this device. When the browser refuses part of it (full
 // storage), what was there before is put back.
 function restoreBackup(data) {
   const before = readBackupKeys();
-  if (writeBackupKeys(data)) return;
-  writeBackupKeys({});
-  writeBackupKeys(before);
+  const successful = writeBackupKeys(data);
+  if (successful === null) return;
+
+  let rollbackFailed = false;
+  for (const key of successful) {
+    const ok = before[key] === undefined ? storage.remove(key) : storage.set(key, before[key]);
+    if (!ok) rollbackFailed = true;
+  }
+  if (rollbackFailed) {
+    throw new Error("The browser could not store this backup, and your existing data could not be fully restored.");
+  }
   throw new Error("The browser could not store this backup. Your existing data was kept.");
 }
 
@@ -224,9 +361,11 @@ function parseWorkoutCsv(text, defaultUnit) {
       dateKey,
       name,
       id: cell(columns.id),
+      own,
       done: own ? cell(columns.done).toLowerCase() === "yes" : true,
       // Only this app writes rows with totals instead of single sets.
       totals: own && cell(columns.set) === "",
+      set: own ? number(columns.set) : null,
       type,
       sets: number(columns.sets),
       reps: number(columns.reps),
@@ -241,7 +380,16 @@ function parseWorkoutCsv(text, defaultUnit) {
 function buildEntry(rows) {
   const [{ done, totals, sets, reps, weight }] = rows;
   if (totals) return sanitizeEntry({ done, sets, reps, weight });
-  const setList = rows.filter((row) => row.reps !== null || row.weight !== null);
+  const setList = rows.filter((row) =>
+    row.reps !== null || row.weight !== null || row.rpe !== null ||
+    (row.own && row.set !== null)
+  )
+    .map((row) => ({
+      type: row.type,
+      reps: row.reps,
+      weight: row.weight,
+      rpe: row.rpe
+    }));
   return sanitizeEntry({ done, setList });
 }
 
@@ -252,15 +400,65 @@ function importCsv(text, { log, program, unit }) {
   const result = { log: { ...log }, program, imported: 0, kept: 0, created: 0, skippedRows, assumedUnit };
 
   const groups = new Map();
+  const resolved = new Map();
   for (const row of rows) {
     const name = row.name.slice(0, LIMITS.name).trim();
+    if (row.own && (row.id.trim() !== row.id || row.id.length > 100)) {
+      result.skippedRows += 1;
+      continue;
+    }
     const library = libraryFor(result.program);
-    let exercise = library.find(({ id }) => id === row.id && !id.startsWith("custom-"))
-      || library.find((candidate) => candidate.name.toLowerCase() === name.toLowerCase());
+    const resolutionKey = `${row.id}\u0000${name.toLowerCase()}`;
+    let exercise = resolved.get(resolutionKey);
+    if (exercise) {
+      const groupKey = `${row.dateKey} ${exercise.id}`;
+      if (!groups.has(groupKey)) groups.set(groupKey, { dateKey: row.dateKey, key: exercise.id, rows: [] });
+      groups.get(groupKey).rows.push(row);
+      continue;
+    }
+    if (row.id) {
+      const exact = library.find(({ id }) => id === row.id);
+      if (exact && (!exact.id.startsWith("custom-") || exact.name.toLowerCase() === name.toLowerCase())) {
+        exercise = exact;
+      } else {
+        exercise = library.find((candidate) => candidate.csvIdentity === resolutionKey);
+      }
+    } else {
+      exercise = library.find((candidate) =>
+        (row.own ? !candidate.id.startsWith("custom-") : true) &&
+        candidate.name.toLowerCase() === name.toLowerCase()
+      );
+    }
     if (!exercise) {
-      ({ program: result.program, exercise } = createCustomExercise(result.program, { name }));
+      const ownCustomId = row.id && row.id.startsWith("custom-");
+      const reserved = Array.isArray(result.program.retiredCustomExerciseIds)
+        ? result.program.retiredCustomExerciseIds
+        : [];
+      const canReuseId = ownCustomId &&
+        !library.some(({ id }) => id === row.id) &&
+        !reserved.includes(row.id);
+      const generated = createCustomExercise(result.program, { name });
+      result.program = generated.program;
+      exercise = generated.exercise;
+      if (canReuseId) {
+        const generatedId = exercise.id;
+        result.program = {
+          ...result.program,
+          customExercises: result.program.customExercises.map((custom) =>
+            custom.id === generatedId ? { ...custom, id: row.id } : custom
+          )
+        };
+        exercise = { ...exercise, id: row.id };
+      } else if (row.id) {
+        exercise = { ...exercise, csvIdentity: resolutionKey };
+        result.program = {
+          ...result.program,
+          customExercises: result.program.customExercises.map((custom) => custom.id === exercise.id ? exercise : custom)
+        };
+      }
       result.created += 1;
     }
+    resolved.set(resolutionKey, exercise);
     const groupKey = `${row.dateKey} ${exercise.id}`;
     if (!groups.has(groupKey)) groups.set(groupKey, { dateKey: row.dateKey, key: exercise.id, rows: [] });
     groups.get(groupKey).rows.push(row);

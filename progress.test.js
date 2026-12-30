@@ -142,6 +142,75 @@ describe("progress.js", () => {
     expect(byId("session-status").textContent).toBe("Session deleted.");
   });
 
+  test("a failed correction restores the stored session and reports an error", () => {
+    load({ workoutLog: { [today]: session(squat(50)) } });
+    jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    const weight = document.querySelector("#session-cards [data-log-field=weight]");
+    weight.value = "60";
+    fire(weight, "change");
+    expect(stored("workoutLog")[today]).toEqual(session(squat(50)));
+    expect(document.querySelector("#session-cards [data-log-field=weight]").value).toBe("50");
+    expect(byId("record-list").textContent).toContain("Heaviest weight: 50 kg");
+    expect(byId("session-status").textContent).toContain("Could not save");
+    expect(byId("session-status").className).toContain("error");
+  });
+
+  test("a failed set addition restores the stored set list without throwing", () => {
+    const setList = [
+      { type: "working", reps: 8, weight: 50, rpe: null },
+      { type: "working", reps: 8, weight: 50, rpe: null }
+    ];
+    load({ workoutLog: { [today]: session({ "goblet-squats": { done: true, setList } }) } });
+    jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    document.querySelector("#session-cards [data-add-set]").click();
+    expect(stored("workoutLog")[today].entries["goblet-squats"].setList).toEqual(setList);
+    expect(document.querySelectorAll("#session-cards .log-set")).toHaveLength(2);
+    expect(byId("session-status").textContent).toContain("Could not save");
+  });
+
+  test("a failed set removal restores the stored set list without throwing", () => {
+    const setList = [
+      { type: "working", reps: 8, weight: 50, rpe: null },
+      { type: "working", reps: 8, weight: 50, rpe: null }
+    ];
+    load({ workoutLog: { [today]: session({ "goblet-squats": { done: true, setList } }) } });
+    jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    document.querySelectorAll("#session-cards [data-remove-set]")[1].click();
+    expect(stored("workoutLog")[today].entries["goblet-squats"].setList).toEqual(setList);
+    expect(document.querySelectorAll("#session-cards .log-set")).toHaveLength(2);
+    expect(byId("session-status").textContent).toContain("Could not save");
+  });
+
+  test("a failed set field correction restores the stored value", () => {
+    const setList = [{ type: "working", reps: 8, weight: 50, rpe: null }];
+    load({ workoutLog: { [today]: session({ "goblet-squats": { done: true, setList } }) } });
+    jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    setValue(document.querySelector("#session-cards [data-set-field=reps]"), "10");
+    expect(stored("workoutLog")[today].entries["goblet-squats"].setList).toEqual(setList);
+    expect(document.querySelector("#session-cards [data-set-field=reps]").value).toBe("8");
+    expect(byId("session-status").textContent).toContain("Could not save");
+  });
+
+  test("a failed exercise removal restores the card instead of reporting success", () => {
+    load({ workoutLog: { [today]: session(squat(50)) } });
+    jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    document.querySelector("[data-remove-entry]").click();
+    expect(stored("workoutLog")[today]).toEqual(session(squat(50)));
+    expect(document.querySelectorAll(".session-card")).toHaveLength(1);
+    expect(byId("session-status").textContent).toContain("Could not save");
+    expect(byId("session-status").className).toContain("error");
+  });
+
+  test("a failed session deletion restores the session instead of reporting success", () => {
+    load({ workoutLog: { [today]: session(squat(50)) } });
+    jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    byId("delete-session").click();
+    expect(stored("workoutLog")[today]).toEqual(session(squat(50)));
+    expect(document.querySelectorAll(".session-card")).toHaveLength(1);
+    expect(byId("session-status").textContent).toContain("Could not save");
+    expect(byId("session-status").className).toContain("error");
+  });
+
   test("measurements are saved in kilograms, merged per day and deletable", () => {
     load({ units: "lb" });
     byId("body-weight").value = "200";
@@ -168,6 +237,31 @@ describe("progress.js", () => {
     byId("body-weight").value = "80";
     fire(byId("body-form"), "submit");
     expect(byId("body-status").textContent).toContain("Could not save");
+  });
+
+  test("reloads measurements from storage events before later edits", () => {
+    load({ bodyMeasurements: { [today]: { weight: 70, bodyFat: 20 } } });
+    localStorage.setItem("bodyMeasurements", JSON.stringify({ [today]: { weight: 80, bodyFat: 25 } }));
+    fire(window, "storage", { key: "bodyMeasurements" });
+    expect(byId("body-list").textContent).toContain("80 kg · 25% body fat");
+    expect(byId("weight-chart").querySelector("svg").getAttribute("aria-label")).toContain("80 kg");
+
+    byId("body-fat").value = "30";
+    fire(byId("body-form"), "submit");
+    expect(stored("bodyMeasurements")[today]).toEqual({ weight: 80, bodyFat: 30 });
+  });
+
+  test("a storage clear event reloads both the log and measurements", () => {
+    load({
+      workoutLog: { [today]: session(squat(50)) },
+      bodyMeasurements: { [today]: { weight: 80, bodyFat: 25 } }
+    });
+    localStorage.clear();
+    fire(window, "storage", { key: null });
+    expect(byId("chart-panel").hidden).toBe(true);
+    expect(document.querySelectorAll(".session-card")).toHaveLength(0);
+    expect(byId("body-list").children).toHaveLength(0);
+    expect(byId("weight-chart").children).toHaveLength(0);
   });
 
   test("reminders are offered as a calendar file and need a time", async () => {

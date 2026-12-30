@@ -67,6 +67,172 @@ describe("JSON backup", () => {
     expect(() => restoreBackup({ units: "kg", program: { note: "too big" } })).toThrow("existing data was kept");
     expect(stored()).toEqual(DATA);
   });
+
+  test("rejects damaged nested workout and measurement data", () => {
+    const damagedLog = JSON.stringify({
+      app: "7-day-workout", version: 1,
+      data: { workoutLog: { "2026-09-01": { entries: { plank: { done: true, setList: [{ type: "working", reps: 1000 }] } } } } }
+    });
+    expect(() => parseBackup(damagedLog)).toThrow('"workoutLog"');
+
+    const damagedMeasurement = JSON.stringify({
+      app: "7-day-workout", version: 1,
+      data: { bodyMeasurements: { "2026-09-01": { weight: 501, bodyFat: null } } }
+    });
+    expect(() => parseBackup(damagedMeasurement)).toThrow('"bodyMeasurements"');
+  });
+
+  test("validates nested workout entries and program fields", () => {
+    const invalidLogs = [
+      { "2026-09-01": null },
+      { "2026-09-01": { entries: { plank: null } } },
+      { "2026-09-01": { entries: null } },
+      { "2026-09-01": { entries: {} } },
+      { "2026-09-01": { dayId: 3, entries: { plank: { done: true, reps: 5 } } } },
+      { "2026-09-01": { entries: { plank: { done: "yes", reps: 5 } } } },
+      { "2026-09-01": { entries: { plank: { reps: 5, rpe: 8.3 } } } },
+      { "2026-09-01": { entries: { plank: { done: true, weight: true } } } },
+      { "2026-09-01": { entries: { plank: { done: true, reps: [] } } } },
+      { "2026-09-01": { entries: { plank: { done: true, setList: [{ type: "working", rpe: 8.5000000001 }] } } } },
+      { "2026-09-01": { entries: { plank: { done: true, setList: "bad" } } } },
+      { "2026-09-01": { entries: { plank: { done: true, setList: [{ type: "unknown", reps: 5 }] } } } }
+    ];
+    for (const workoutLog of invalidLogs) {
+      const text = JSON.stringify({ app: "7-day-workout", version: 1, data: { workoutLog } });
+      expect(() => parseBackup(text)).toThrow('"workoutLog"');
+    }
+
+    const invalidPrograms = [
+      null,
+      { days: null, customExercises: [] },
+      { days: {}, customExercises: null },
+      { days: {}, customExercises: [], retiredCustomExerciseIds: ["foreign"] },
+      { days: {}, customExercises: [null] },
+      { days: {}, customExercises: [{ id: "x", name: "X" }] },
+      { days: {}, customExercises: [{ id: "custom-x ", name: "X" }] },
+      { days: {}, customExercises: [{ id: `custom-${"x".repeat(94)}`, name: "X" }] },
+      { days: {}, customExercises: [{ id: "custom-x", name: "" }] },
+      { days: {}, customExercises: [{ id: "custom-x", name: "X".repeat(61) }] },
+      { days: {}, customExercises: [{ id: "custom-x", name: "X" }, { id: "custom-x", name: "Y" }] },
+      { days: {}, customExercises: [{ id: "custom-x", name: "X", muscle: 1 }] },
+      { days: {}, customExercises: [{ id: "custom-x", name: "X", muscle: "invalid" }] },
+      { days: {}, customExercises: [{ id: "custom-x", name: "X", equipment: "invalid" }] },
+      { days: {}, customExercises: [{ id: "custom-x", name: "X", target: " " }] },
+      { days: {}, customExercises: [{ id: "custom-x", name: "X", target: "x".repeat(61) }] },
+      { days: {}, customExercises: [{ id: "custom-x", name: "X", notes: "n".repeat(201) }] },
+      { days: {}, customExercises: [{ id: "custom-x", name: "X", rounds: 21 }] },
+      { days: {}, customExercises: [{ id: "custom-x", name: "X", restSeconds: 4 }] },
+      { days: {}, customExercises: [{ id: "custom-x", name: "X", custom: "yes" }] },
+      { days: {}, customExercises: [{ id: "custom-x", name: "X" }], retiredCustomExerciseIds: ["custom-x"] },
+      { days: { nope: [] }, customExercises: [] },
+      { days: { mon: [{ id: "missing" }] }, customExercises: [] },
+      { days: { mon: [{ id: "bench-press-push-ups" }, { id: "bench-press-push-ups" }] }, customExercises: [] },
+      { days: { mon: [{ id: "bench-press-push-ups", rounds: 0 }] }, customExercises: [] },
+      { days: { mon: [{ id: "bench-press-push-ups", restSeconds: 901 }] }, customExercises: [] },
+      { days: { mon: [{ id: "bench-press-push-ups", target: 12 }] }, customExercises: [] },
+      { days: { mon: [{ id: "bench-press-push-ups", target: "" }] }, customExercises: [] },
+      { days: { mon: [{ id: "bench-press-push-ups", group: 1 }] }, customExercises: [] }
+    ];
+    for (const program of invalidPrograms) {
+      const text = JSON.stringify({ app: "7-day-workout", version: 1, data: { program } });
+      expect(() => parseBackup(text)).toThrow('"program"');
+    }
+
+    const validProgram = {
+      days: { mon: [{ id: "bench-press-push-ups", rounds: 3, restSeconds: 90, target: "8–12 Reps", group: "A" }] },
+      customExercises: [{
+        id: "custom-x", name: "X", muscle: "chest", equipment: "other",
+        target: "8–12 Reps", rounds: 3, restSeconds: 90,
+        difficulty: "Custom", illustration: "custom", notes: "", custom: true
+      }],
+      retiredCustomExerciseIds: ["custom-deleted"]
+    };
+    const validText = JSON.stringify({
+      app: "7-day-workout", version: 1,
+      data: {
+        program: validProgram,
+        workoutLog: { "2026-09-01": { dayId: "tue", entries: {
+          "custom-x": { done: true, setList: [{ type: "working", reps: 8, weight: 60, rpe: 8.5 }] }
+        } } }
+      }
+    });
+    expect(parseBackup(validText).program).toEqual(validProgram);
+  });
+
+  test("restoring preserves a retired custom exercise reservation", () => {
+    const program = {
+      days: {},
+      customExercises: [{ id: "custom-a", name: "A" }],
+      retiredCustomExerciseIds: ["custom-deleted"]
+    };
+    store({ program });
+    restoreBackup({ program });
+    expect(stored().program).toEqual(program);
+  });
+
+  test("reports when rollback of a successful write fails", () => {
+    store(DATA);
+    const setItem = Storage.prototype.setItem;
+    let failProgram = false;
+    let failRollback = false;
+    jest.spyOn(Storage.prototype, "setItem").mockImplementation(function (key, value) {
+      if (key === "program" && value.includes("too big")) {
+        failProgram = true;
+        throw new Error("quota");
+      }
+      if (failProgram && key === "profile") {
+        failRollback = true;
+        throw new Error("rollback quota");
+      }
+      setItem.call(this, key, value);
+    });
+    expect(() => restoreBackup({ profile: { name: "New" }, units: "kg", program: { note: "too big" } }))
+      .toThrow("could not be fully restored");
+    expect(failRollback).toBe(true);
+  });
+
+  test("rolls back added keys without touching keys after the failed write", () => {
+    store({ units: "lb", bodyMeasurements: DATA.bodyMeasurements });
+    const setItem = Storage.prototype.setItem;
+    const removeItem = Storage.prototype.removeItem;
+    const removed = [];
+    jest.spyOn(Storage.prototype, "setItem").mockImplementation(function (key, value) {
+      if (key === "program") throw new Error("quota");
+      setItem.call(this, key, value);
+    });
+    jest.spyOn(Storage.prototype, "removeItem").mockImplementation(function (key) {
+      removed.push(key);
+      removeItem.call(this, key);
+    });
+    expect(() => restoreBackup({ profile: { name: "New" }, program: {} })).toThrow("existing data was kept");
+    expect(stored()).toEqual({ units: "lb", bodyMeasurements: DATA.bodyMeasurements });
+    expect(removed).not.toContain("bodyMeasurements");
+    expect(removed).toContain("profile");
+  });
+
+  test("keeps the existing log when writes fail but removals succeed", () => {
+    store(DATA);
+    jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    expect(() => restoreBackup({ workoutLog: {} })).toThrow("could not be fully restored");
+    expect(stored().workoutLog).toEqual(DATA.workoutLog);
+  });
+
+  test("rejects measurements that the loader cannot retain", () => {
+    for (const bodyMeasurements of [
+      null,
+      { invalid: { weight: 80 } },
+      { "2026-09-01": null },
+      { "2026-09-01": { weight: null, bodyFat: null } },
+      { "2026-09-01": { weight: "80", bodyFat: null } },
+      { "2026-09-01": { weight: 0, bodyFat: null } },
+      { "2026-09-01": { weight: null, bodyFat: 76 } }
+    ]) {
+      const text = JSON.stringify({ app: "7-day-workout", version: 1, data: { bodyMeasurements } });
+      expect(() => parseBackup(text)).toThrow('"bodyMeasurements"');
+    }
+    const overflow = '{"app":"7-day-workout","version":1,"data":{"bodyMeasurements":{"2026-09-01":{"weight":1e400}}}}';
+    expect(() => parseBackup(overflow)).toThrow('"bodyMeasurements"');
+  });
 });
 
 describe("CSV", () => {
@@ -139,6 +305,95 @@ describe("CSV", () => {
   test("an own row with nothing in it is not an entry", () => {
     const result = importInto("Date,Exercise,Exercise ID,Done,Set,Reps\n2026-09-01,Plank,plank,no,,\n");
     expect(result).toMatchObject({ log: {}, imported: 0, kept: 0 });
+  });
+
+  test("preserves RPE-only sets and foreign custom ID collisions across rows", () => {
+    const rpeCsv = "Date,Exercise,Exercise ID,Done,Set,Set Type,Sets,Reps,Weight (kg),Weight (lb),RPE\n2026-09-01,Side Lunge,custom-side-lunge,yes,1,Working,,,,,8.5\n";
+    const rpeResult = importInto(rpeCsv);
+    expect(rpeResult.log["2026-09-01"].entries["custom-side-lunge"].setList)
+      .toEqual([set("working", null, null, 8.5)]);
+
+    const program = { days: {}, customExercises: [{ id: "custom-foreign", name: "Existing Name", equipment: "other" }] };
+    const collisionCsv = [
+      "Date,Exercise,Exercise ID,Done,Set,Set Type,Sets,Reps,Weight (kg),Weight (lb),RPE",
+      "2026-09-01,New Name,custom-foreign,yes,1,Working,,,5,,,",
+      "2026-09-01,New Name,custom-foreign,yes,2,Working,,,6,,,",
+      "2026-09-02,New Name,custom-foreign,yes,1,Working,,,7,,,"
+    ].join("\n");
+    const collision = importInto(collisionCsv, { program });
+    expect(collision.created).toBe(1);
+    expect(collision.program.customExercises).toHaveLength(2);
+  });
+
+  test("reuses a non-slug own custom ID when it is free", () => {
+    const csv = "Date,Exercise,Exercise ID,Done,Set,Set Type,Sets,Reps,Weight (kg),Weight (lb),RPE\n2026-09-01,Exported Name,custom-My.Exact-ID,yes,1,Working,,,8,,,";
+    const result = importInto(csv);
+    expect(result.program.customExercises[0].id).toBe("custom-My.Exact-ID");
+    expect(result.log["2026-09-01"].entries["custom-My.Exact-ID"]).toBeDefined();
+  });
+
+  test("keeps own type-only sets and matches third-party names to custom exercises", () => {
+    const typeOnly = "Date,Exercise,Exercise ID,Done,Set,Set Type,Sets,Reps,Weight (kg),Weight (lb),RPE\n2026-09-01,Side Lunge,custom-side-lunge,yes,1,Working,,,,,";
+    expect(importInto(typeOnly).log["2026-09-01"].entries["custom-side-lunge"].setList)
+      .toEqual([set("working", null, null, null)]);
+
+    const program = { days: {}, customExercises: [{ id: "custom-existing", name: "My Lunge", equipment: "other" }] };
+    const thirdParty = "Date,Exercise Name,Set Order,Reps\n2026-09-01,My Lunge,1,8";
+    const result = importInto(thirdParty, { program });
+    expect(result.created).toBe(0);
+    expect(result.log["2026-09-01"].entries["custom-existing"].setList)
+      .toEqual([set("working", 8, null, null)]);
+  });
+
+  test("keeps separate own IDs and avoids retired IDs", () => {
+    const program = {
+      days: {},
+      customExercises: [{ id: "custom-existing", name: "Same Name", equipment: "other" }],
+      retiredCustomExerciseIds: ["custom-retired"]
+    };
+    const csv = [
+      "Date,Exercise,Exercise ID,Done,Set,Set Type,Sets,Reps,Weight (kg),Weight (lb),RPE",
+      "2026-09-01,Same Name,custom-new,yes,1,Working,,8,,,",
+      "2026-09-01,Other Name,custom-retired,yes,1,Working,,6,,,",
+      "2026-09-01,Blank ID,,yes,1,Working,,5,,,"
+    ].join("\n");
+    const result = importInto(csv, { program });
+    expect(result.created).toBe(3);
+    expect(result.program.customExercises.map(({ id }) => id))
+      .toEqual(["custom-existing", "custom-new", "custom-other-name", "custom-blank-id"]);
+    expect(result.log["2026-09-01"].entries["custom-new"]).toBeDefined();
+    expect(result.log["2026-09-01"].entries["custom-other-name"]).toBeDefined();
+  });
+
+  test("re-importing keeps remapped foreign identities and distinct same-name exercises", () => {
+    const program = { days: {}, customExercises: [{ id: "custom-a", name: "Other" }] };
+    const csv = "Date,Exercise,Exercise ID,Done,Set,Reps\n2026-09-01,Row,custom-a,yes,1,8\n2026-09-01,Row,custom-b,yes,1,6";
+    const first = importInto(csv, { program });
+    const Program = require("./program.js");
+    store({ program: first.program, workoutLog: first.log });
+    const reloaded = Program.loadProgram();
+    const again = importInto(csv, { program: reloaded, log: first.log });
+    expect(first.created).toBe(2);
+    expect(Object.keys(first.log["2026-09-01"].entries)).toHaveLength(2);
+    expect(again).toMatchObject({ created: 0, imported: 0, kept: 2 });
+    const backup = parseBackup(buildBackup());
+    expect(backup.program.customExercises.some(({ csvIdentity }) => csvIdentity)).toBe(true);
+  });
+
+  test.each([`custom-${"x".repeat(94)}`, "custom-row "])("skips own IDs the loader would rewrite: %s", (id) => {
+    const csv = `Date,Exercise,Exercise ID,Done,Set,Reps\n2026-09-01,Row,"${id}",yes,1,8`;
+    expect(importInto(csv)).toMatchObject({ imported: 0, created: 0, skippedRows: 1 });
+  });
+
+  test.each([false, "", " x ", "x".repeat(257)])("rejects malformed imported CSV identity metadata: %s", (csvIdentity) => {
+    const program = { days: {}, customExercises: [{ id: "custom-x", name: "X", csvIdentity }] };
+    expect(() => parseBackup(JSON.stringify({ app: "7-day-workout", version: 1, data: { program } }))).toThrow('"program"');
+  });
+
+  test("groups explicit and name-only rows for the same built-in exercise", () => {
+    const csv = "Date,Exercise,Exercise ID,Done,Set,Reps\n2026-09-01,Plank,plank,yes,1,8\n2026-09-01,Plank,,yes,2,6";
+    expect(importInto(csv).log["2026-09-01"].entries.plank.setList)
+      .toEqual([set("working", 8, null), set("working", 6, null)]);
   });
 
   test("rejects files without the needed columns", () => {

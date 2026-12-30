@@ -259,10 +259,18 @@ function selectDate(dateKey) {
 
 function patchSession(key, patch) {
   const dayId = log[selectedDate] ? log[selectedDate].dayId : Training.dayIdFor(selectedDate);
-  log = updateEntry(log, selectedDate, dayId, key, patch);
+  try {
+    log = updateEntry(log, selectedDate, dayId, key, patch);
+  } catch {
+    log = loadLog();
+    renderAll();
+    setStatus(sessionStatus, "Could not save session in this browser.", "error");
+    return false;
+  }
   renderCharts();
   renderCalendar();
   renderSessionPicker();
+  return true;
 }
 
 bindLogControls(sessionCards, {
@@ -278,8 +286,9 @@ sessionCards.addEventListener("click", (event) => {
   const card = button.closest("[data-exercise-key]");
   const { exerciseKey: key } = card.dataset;
   if (!window.confirm(`Remove ${exerciseName(key)} from the session of ${selectedDate}?`)) return;
+  if (!patchSession(key, { done: false, sets: null, reps: null, weight: null, setList: [] })) return;
   card.remove();
-  patchSession(key, { done: false, sets: null, reps: null, weight: null, setList: [] });
+  renderSessionPicker();
   setStatus(sessionStatus, `${exerciseName(key)} removed.`, "done");
   sessionHeading.focus();
 });
@@ -294,9 +303,15 @@ byId("add-session-exercise").addEventListener("click", () => {
 
 deleteSessionButton.addEventListener("click", () => {
   if (!window.confirm(`Delete everything logged on ${selectedDate}? This cannot be undone.`)) return;
-  log = clearSession(log, selectedDate);
-  renderAll();
-  setStatus(sessionStatus, "Session deleted.", "done");
+  try {
+    log = clearSession(log, selectedDate);
+    renderAll();
+    setStatus(sessionStatus, "Session deleted.", "done");
+  } catch {
+    log = loadLog();
+    renderAll();
+    setStatus(sessionStatus, "Could not save session in this browser.", "error");
+  }
   sessionHeading.focus();
 });
 
@@ -394,9 +409,19 @@ function applyHash() {
 
 // Another tab logged something: pick it up so edits here do not undo it.
 window.addEventListener("storage", (event) => {
-  if (event.key !== WORKOUT_LOG_KEY) return;
-  log = loadLog();
-  renderAll();
+  if (event.key === null) {
+    log = loadLog();
+    measurements = Training.loadMeasurements();
+    renderAll();
+    return;
+  }
+  if (event.key === WORKOUT_LOG_KEY) {
+    log = loadLog();
+    renderAll();
+  } else if (event.key === Training.MEASUREMENTS_KEY) {
+    measurements = Training.loadMeasurements();
+    renderMeasurements();
+  }
 });
 window.addEventListener("hashchange", applyHash);
 Common.reloadIfOutdated([WORKOUT_LOG_KEY, Program.PROGRAM_KEY, Common.UNIT_KEY, Training.MEASUREMENTS_KEY]);

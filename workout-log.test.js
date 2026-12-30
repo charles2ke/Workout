@@ -10,6 +10,8 @@ function loadLogModule(stored) {
 }
 
 describe("workout-log.js", () => {
+  afterEach(() => jest.restoreAllMocks());
+
   describe("exerciseKey", () => {
     const log = loadLogModule();
     test("slugs a name", () => expect(log.exerciseKey("Bench Press / Push-ups")).toBe("bench-press-push-ups"));
@@ -121,6 +123,12 @@ describe("workout-log.js", () => {
       expect(api.loadLog()["2026-09-16"].entries.squat.done).toBe(true);
     });
 
+    test("reports a storage failure", () => {
+      const api = loadLogModule();
+      jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+      expect(api.saveLog({})).toBe(false);
+    });
+
     test("getEntry returns a blank entry for an unlogged exercise", () => {
       const api = loadLogModule();
       expect(api.getEntry({}, "2026-09-16", "squat")).toEqual({ done: false, sets: null, reps: null, weight: null });
@@ -157,9 +165,19 @@ describe("workout-log.js", () => {
   describe("updateEntry", () => {
     test("creates a session and persists it", () => {
       const api = loadLogModule();
-      const log = api.updateEntry({}, "2026-09-16", "wed", "squat", { done: true });
+      const log = {};
+      expect(api.updateEntry(log, "2026-09-16", "wed", "squat", { done: true })).toBe(log);
       expect(log["2026-09-16"]).toEqual({ dayId: "wed", entries: { squat: { done: true, sets: null, reps: null, weight: null } } });
       expect(api.loadLog()["2026-09-16"].entries.squat.done).toBe(true);
+    });
+
+    test("propagates save failure without mutating the caller's log", () => {
+      const api = loadLogModule();
+      const log = { "2026-09-16": { dayId: "wed", entries: { squat: { done: true } } } };
+      const original = JSON.parse(JSON.stringify(log));
+      jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+      expect(() => api.updateEntry(log, "2026-09-16", "wed", "squat", { weight: 20 })).toThrow("Could not save workout log.");
+      expect(log).toEqual(original);
     });
 
     test("merges into an existing entry", () => {
@@ -231,8 +249,17 @@ describe("workout-log.js", () => {
     test("removes the day and persists the change", () => {
       const api = loadLogModule();
       const log = api.updateEntry({}, "2026-09-16", "wed", "squat", { done: true });
-      expect(api.clearSession(log, "2026-09-16")).toEqual({});
+      expect(api.clearSession(log, "2026-09-16")).toBe(log);
+      expect(log).toEqual({});
       expect(api.loadLog()).toEqual({});
+    });
+
+    test("propagates save failure without mutating the caller's log", () => {
+      const api = loadLogModule();
+      const log = { "2026-09-16": { dayId: "wed", entries: { squat: { done: true } } } };
+      jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+      expect(() => api.clearSession(log, "2026-09-16")).toThrow("Could not save workout log.");
+      expect(log["2026-09-16"]).toBeDefined();
     });
   });
 

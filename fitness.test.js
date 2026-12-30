@@ -12,7 +12,10 @@ const htmlContent = fs.readFileSync(htmlPath, "utf8");
 const bodyMatch = htmlContent.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
 const domBody = bodyMatch ? bodyMatch[1] : "";
 
+let listeners = [];
 function resetAndLoad(storageData) {
+  for (const [type, listener] of listeners) window.removeEventListener(type, listener);
+  listeners = [];
   jest.resetModules();
   localStorage.clear();
   window.history.replaceState({}, "", "/fitness.html");
@@ -22,7 +25,16 @@ function resetAndLoad(storageData) {
     );
   }
   document.body.innerHTML = domBody;
-  return require("./fitness.js");
+  const add = window.addEventListener.bind(window);
+  const spy = jest.spyOn(window, "addEventListener").mockImplementation((type, listener) => {
+    listeners.push([type, listener]);
+    add(type, listener);
+  });
+  try {
+    return require("./fitness.js");
+  } finally {
+    spy.mockRestore();
+  }
 }
 
 const dispatchChange = (el) => el.dispatchEvent(new Event("change", { bubbles: true }));
@@ -283,6 +295,43 @@ describe("fitness.js", () => {
   // =========================================================================
   // State
   // =========================================================================
+  describe("state freshness", () => {
+    const restored = {
+      google: {
+        connected: true,
+        lastSyncedAt: "2026-08-20T12:00:00Z",
+        sourceLabel: "restored.json",
+        records: [{ date: "2026-08-20", steps: 123 }]
+      }
+    };
+
+    test("pageshow reloads a backup before a subsequent provider import", () => {
+      localStorage.setItem(api.FITNESS_STORAGE_KEY, JSON.stringify(restored));
+      window.dispatchEvent(new Event("pageshow"));
+      expect(document.getElementById("google-status").textContent).toContain("restored.json");
+      api.connectProvider("garmin", [{ date: "2026-08-21", steps: 456 }], "new.json");
+      expect(JSON.parse(localStorage.getItem(api.FITNESS_STORAGE_KEY)).google).toEqual(restored.google);
+    });
+
+    test("storage changes refresh records before a different provider is disconnected", () => {
+      localStorage.setItem(api.FITNESS_STORAGE_KEY, JSON.stringify(restored));
+      window.dispatchEvent(new window.StorageEvent("storage", { key: "unrelated" }));
+      expect(document.getElementById("google-status").textContent).toBe("Not connected.");
+      window.dispatchEvent(new window.StorageEvent("storage", { key: api.FITNESS_STORAGE_KEY }));
+      expect(api.mergedRecords()).toEqual([{ ...restored.google.records[0], source: "Google Health" }]);
+      api.disconnectProvider("garmin");
+      expect(JSON.parse(localStorage.getItem(api.FITNESS_STORAGE_KEY)).google).toEqual(restored.google);
+    });
+
+    test("clearing storage clears the rendered provider snapshot", () => {
+      api.connectProvider("google", restored.google.records, "old.json");
+      localStorage.clear();
+      window.dispatchEvent(new window.StorageEvent("storage"));
+      expect(document.getElementById("google-status").textContent).toBe("Not connected.");
+      expect(api.mergedRecords()).toEqual([]);
+    });
+  });
+
   describe("loadState", () => {
     test("defaults when nothing stored", () => {
       expect(api.loadState()).toEqual({

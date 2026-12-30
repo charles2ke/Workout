@@ -79,13 +79,86 @@ describe("program.js", () => {
   test("custom exercises get unique ids and need a name", () => {
     let { program } = Program.createCustomExercise(load(), { name: "Гиря" });
     expect(program.customExercises[0]).toMatchObject({ id: "custom-exercise", muscle: "", equipment: "other", target: "8–12 Reps" });
+    expect(program.customExercises[0]).not.toHaveProperty("csvIdentity");
     ({ program } = Program.createCustomExercise(program, { name: "Рывок" }));
     expect(program.customExercises[1].id).toBe("custom-exercise-2");
     expect(() => Program.createCustomExercise(program, { name: "  " })).toThrow("name");
     expect(() => Program.createCustomExercise(program, {})).toThrow("name");
   });
 
-  test("deleting a custom exercise removes it from every day but history stays readable", () => {
+  test("custom CSV identities are normalized, optional and survive reload", () => {
+    let program = load({
+      customExercises: [
+        { id: "custom-imported", name: "Imported", csvIdentity: '["custom-source","imported"]' },
+        { id: "custom-long-identity", name: "Long", csvIdentity: `  ${"x".repeat(300)}  ` },
+        { id: "custom-empty-identity", name: "Empty", csvIdentity: "   " },
+        { id: "custom-invalid-identity", name: "Invalid", csvIdentity: 12 },
+        { id: "custom-missing-identity", name: "Missing" }
+      ]
+    });
+
+    expect(program.customExercises[0].csvIdentity).toBe('["custom-source","imported"]');
+    expect(program.customExercises[1].csvIdentity).toBe("x".repeat(256));
+    for (const exercise of program.customExercises.slice(2)) {
+      expect(exercise).not.toHaveProperty("csvIdentity");
+    }
+
+    expect(Program.saveProgram(program)).toBe(true);
+    program = Program.loadProgram();
+    expect(program.customExercises[0].csvIdentity).toBe('["custom-source","imported"]');
+    expect(program.customExercises[1].csvIdentity).toBe("x".repeat(256));
+    expect(Program.findExercise(program, "barbell-rows")).not.toHaveProperty("csvIdentity");
+
+    const created = Program.createCustomExercise(program, { name: "Another Import" });
+    expect(created.program.customExercises[0].csvIdentity).toBe('["custom-source","imported"]');
+    const deleted = Program.deleteCustomExercise(created.program, created.exercise.id);
+    expect(Program.restoreProgram(deleted).customExercises[0].csvIdentity).toBe('["custom-source","imported"]');
+  });
+
+  test("normalizes saved id reservations and excludes active custom exercises", () => {
+    const program = load({
+      customExercises: [{ id: "custom-active", name: "Active" }],
+      retiredCustomExerciseIds: [
+        "custom-retired", "custom-retired", "custom-active", "not-custom", null, 12
+      ]
+    });
+
+    expect(program.retiredCustomExerciseIds).toEqual(["custom-retired"]);
+    expect(Program.createCustomExercise(program, { name: "Retired" }).exercise.id).toBe("custom-retired-2");
+  });
+
+  test("log reservations ignore malformed sessions, ordinary IDs, and active exercise IDs", () => {
+    load({ customExercises: [{ id: "custom-active", name: "Active" }] });
+    localStorage.setItem("workoutLog", JSON.stringify({
+      malformedSession: null,
+      malformedEntries: { entries: null },
+      ordinaryEntries: { entries: { "barbell-rows": { done: true } } },
+      customEntries: { entries: {
+        "custom-active": { done: true },
+        "custom-deleted": { done: true }
+      } }
+    }));
+
+    const program = Program.loadProgram();
+    expect(program.retiredCustomExerciseIds).toEqual(["custom-deleted"]);
+  });
+
+  test("custom exercise creation and deletion support programs without reservation fields", () => {
+    const legacyProgram = { days: {}, customExercises: [] };
+    const created = Program.createCustomExercise(legacyProgram, { name: "Ring Rows" });
+    expect(created.program.retiredCustomExerciseIds).toEqual([]);
+
+    const activeLegacyProgram = { ...legacyProgram, customExercises: [created.exercise] };
+    const deleted = Program.deleteCustomExercise(activeLegacyProgram, created.exercise.id);
+    expect(deleted.retiredCustomExerciseIds).toEqual([created.exercise.id]);
+    expect(Program.deleteCustomExercise(legacyProgram, "custom-missing").retiredCustomExerciseIds).toEqual([]);
+    expect(Program.deleteCustomExercise(
+      { ...activeLegacyProgram, retiredCustomExerciseIds: [created.exercise.id] },
+      created.exercise.id
+    ).retiredCustomExerciseIds).toEqual([created.exercise.id]);
+  });
+
+  test("deleting a custom exercise removes it from every day and reserves its id for history", () => {
     const created = Program.createCustomExercise(load(), { name: "Ring Rows" });
     const { exercise } = created;
     let { program } = created;
@@ -94,11 +167,34 @@ describe("program.js", () => {
     program = Program.deleteCustomExercise(program, exercise.id);
     expect(ids(program)).not.toContain(exercise.id);
     expect(program.customExercises).toEqual([]);
+    expect(program.retiredCustomExerciseIds).toContain(exercise.id);
+
+    expect(Program.saveProgram(program)).toBe(true);
+    program = Program.loadProgram();
     expect(Program.exerciseName(program, exercise.id)).toBe("ring rows");
+    const recreated = Program.createCustomExercise(program, { name: "Ring Rows" });
+    expect(recreated.exercise.id).toBe("custom-ring-rows-2");
+    expect(recreated.program.retiredCustomExerciseIds).toContain(exercise.id);
+    expect(Program.restoreProgram(recreated.program).retiredCustomExerciseIds).toContain(exercise.id);
+
+    const repeatedDelete = Program.deleteCustomExercise(program, exercise.id);
+    expect(repeatedDelete.retiredCustomExerciseIds).toEqual([exercise.id]);
+    expect(Program.deleteCustomExercise(program, "custom-missing").retiredCustomExerciseIds).toEqual([exercise.id]);
+  });
+
+  test("legacy history reserves custom ids even when the exercise was already deleted", () => {
+    load();
+    localStorage.setItem("workoutLog", JSON.stringify({
+      "2026-12-30": { dayId: "mon", entries: { "custom-ring-rows": { done: true } } }
+    }));
+
+    const program = Program.loadProgram();
+    expect(program.retiredCustomExerciseIds).toContain("custom-ring-rows");
+    expect(Program.createCustomExercise(program, { name: "Ring Rows" }).exercise.id).toBe("custom-ring-rows-2");
   });
 
   test("damaged saved programs load what is usable", () => {
-    expect(load("nonsense")).toEqual({ days: {}, customExercises: [] });
+    expect(load("nonsense")).toEqual({ days: {}, customExercises: [], retiredCustomExerciseIds: [] });
     const program = load({
       customExercises: [null, { id: "no-prefix", name: "x" }, { id: "custom-a", name: "A" }, { id: "custom-a", name: "Again" }],
       days: { mon: [null, { id: FIRST }, { id: FIRST }, { id: "gone" }, { id: "custom-a", group: "B" }], tue: "x", someday: [] }

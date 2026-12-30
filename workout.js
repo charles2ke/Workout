@@ -592,6 +592,35 @@ function renderHistory() {
   clearTodayButton.disabled = !workoutLog[getLocalDateKey()];
 }
 
+function refreshCardLogControls({ exerciseKey, legacyExerciseKey, exceptCard } = {}) {
+  for (const card of workoutContent.querySelectorAll(".exercise-card")) {
+    if (card === exceptCard) continue;
+    if (exerciseKey && card.dataset.exerciseKey !== exerciseKey &&
+      (!legacyExerciseKey || card.dataset.legacyExerciseKey !== legacyExerciseKey)) continue;
+    const controls = card.querySelector(".exercise-log");
+
+    const wasOpen = controls.querySelector(".log-sets").open;
+    const active = controls.contains(document.activeElement) ? document.activeElement : null;
+    let activeSelector = null;
+    if (active?.dataset.logField) activeSelector = `[data-log-field="${active.dataset.logField}"]`;
+    else if (active?.dataset.setField) {
+      const row = active.closest("[data-set-index]");
+      activeSelector = `[data-set-index="${row.dataset.setIndex}"] [data-set-field="${active.dataset.setField}"]`;
+    } else if (active?.hasAttribute("data-add-set")) activeSelector = "[data-add-set]";
+    else if (active?.hasAttribute("data-remove-set")) {
+      activeSelector = `[data-set-index="${active.closest("[data-set-index]").dataset.setIndex}"] [data-remove-set]`;
+    }
+
+    const refreshed = createCardLogControls(card);
+    refreshed.querySelector(".log-sets").open = wasOpen;
+    controls.replaceWith(refreshed);
+    if (activeSelector) {
+      const focusTarget = refreshed.querySelector(activeSelector) || refreshed.querySelector("[data-add-set]");
+      focusTarget.focus();
+    }
+  }
+}
+
 function refreshLogViews() {
   renderProgress();
   renderHistory();
@@ -600,23 +629,58 @@ function refreshLogViews() {
 bindLogControls(workoutContent, {
   unit,
   getEntry: ({ dataset }) => getEntry(workoutLog, getLocalDateKey(), dataset.exerciseKey, dataset.legacyExerciseKey),
-  applyPatch({ dataset }, patch) {
-    workoutLog = updateEntry(workoutLog, getLocalDateKey(), dataset.dayId, dataset.exerciseKey, patch, dataset.legacyExerciseKey);
+  applyPatch(card, patch) {
+    const { dataset } = card;
+    try {
+      workoutLog = updateEntry(workoutLog, getLocalDateKey(), dataset.dayId, dataset.exerciseKey, patch, dataset.legacyExerciseKey);
+    } catch {
+      refreshCardLogControls({ exerciseKey: dataset.exerciseKey, legacyExerciseKey: dataset.legacyExerciseKey });
+      refreshLogViews();
+      streakDisplay.textContent = "Could not save workout log.";
+      return false;
+    }
+    refreshCardLogControls({
+      exerciseKey: dataset.exerciseKey,
+      legacyExerciseKey: dataset.legacyExerciseKey,
+      exceptCard: card
+    });
     refreshLogViews();
+    return true;
   },
   createControls: createCardLogControls
 });
 
-// Another tab (the progress page, or a restored backup) changed the log: pick it
-// up so the next entry logged here does not write the old copy back.
+// Another tab (the progress page, or a restored backup) changed the log or
+// program: pick it up so this page does not keep showing or saving stale data.
 window.addEventListener("storage", (event) => {
-  if (event.key !== WORKOUT_LOG_KEY) return;
-  workoutLog = loadLog();
+  if (event.key === WORKOUT_LOG_KEY || event.key === null) {
+    workoutLog = loadLog();
+  }
+  if (event.key === WORKOUT_LOG_KEY) {
+    refreshCardLogControls();
+    refreshLogViews();
+    return;
+  }
+  if (event.key !== Program.PROGRAM_KEY && event.key !== null) return;
+
+  program = loadProgram();
+  programDays = resolveDays(program);
+  renderTabs(programDays);
+  renderDays(programDays);
+  activateDay(currentDayId);
+  programEditor.render();
   refreshLogViews();
 });
 
 clearTodayButton.addEventListener("click", () => {
-  workoutLog = clearSession(workoutLog, getLocalDateKey());
+  try {
+    workoutLog = clearSession(workoutLog, getLocalDateKey());
+  } catch {
+    refreshCardLogControls();
+    refreshLogViews();
+    streakDisplay.textContent = "Could not save workout log.";
+    return;
+  }
   renderDays(programDays);
   activateDay(currentDayId);
   refreshLogViews();

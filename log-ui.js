@@ -178,14 +178,14 @@ function setsFromTotals({ sets, reps, weight }) {
 // element with data-exercise-key. The page supplies:
 //   unit                    "kg" or "lb"
 //   getEntry(card)          the logged entry behind a card
-//   applyPatch(card, patch) stores a change
+//   applyPatch(card, patch) stores a change; false means persistence failed
 //   createControls(card)    a fresh .exercise-log element
 function bindLogControls(container, { unit, getEntry, applyPatch, createControls }) {
   const cardFor = (element) => element.closest("[data-exercise-key]");
   const setsOf = (card) => getEntry(card).setList || [];
 
   function replaceSets(card, setList) {
-    applyPatch(card, { setList });
+    if (applyPatch(card, { setList }) === false) return null;
     const controls = createControls(card);
     controls.querySelector(".log-sets").open = true;
     card.querySelector(".exercise-log").replaceWith(controls);
@@ -216,7 +216,7 @@ function bindLogControls(container, { unit, getEntry, applyPatch, createControls
 
     const card = cardFor(control);
     const index = Number(control.closest("[data-set-index]").dataset.setIndex);
-    applyPatch(card, { setList: setsOf(card).map((set, position) => (position === index ? { ...set, [field]: value } : set)) });
+    if (applyPatch(card, { setList: setsOf(card).map((set, position) => (position === index ? { ...set, [field]: value } : set)) }) === false) return;
 
     // Update the totals in place: rebuilding the rows would drop the focus of
     // someone tabbing from one field to the next.
@@ -233,7 +233,9 @@ function bindLogControls(container, { unit, getEntry, applyPatch, createControls
     const card = cardFor(add);
     const setList = setsOf(card);
     const next = setList.length > 0 ? [...setList, { ...setList[setList.length - 1], rpe: null }] : setsFromTotals(getEntry(card));
-    const rows = replaceSets(card, next).querySelectorAll(".log-set");
+    const controls = replaceSets(card, next);
+    if (!controls) return;
+    const rows = controls.querySelectorAll(".log-set");
     rows[setList.length].querySelector("[data-set-field='reps']").focus();
   });
 
@@ -243,7 +245,9 @@ function bindLogControls(container, { unit, getEntry, applyPatch, createControls
 
     const card = cardFor(remove);
     const index = Number(remove.closest("[data-set-index]").dataset.setIndex);
-    replaceSets(card, setsOf(card).filter((_set, position) => position !== index)).querySelector("[data-add-set]").focus();
+    const controls = replaceSets(card, setsOf(card).filter((_set, position) => position !== index));
+    if (!controls) return;
+    controls.querySelector("[data-add-set]").focus();
   });
 
   container.addEventListener("click", (event) => {

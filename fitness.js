@@ -395,7 +395,7 @@ function loadState() {
   return state;
 }
 
-const fitnessState = loadState();
+let fitnessState = loadState();
 
 function saveState() {
   storage.set(FITNESS_STORAGE_KEY, fitnessState);
@@ -550,6 +550,16 @@ function render() {
   renderSummary(records);
   renderRecords(records);
 }
+
+function refreshFitnessState() {
+  fitnessState = loadState();
+  render();
+}
+
+window.addEventListener("pageshow", refreshFitnessState);
+window.addEventListener("storage", (event) => {
+  if (event.key === FITNESS_STORAGE_KEY || event.key === null) refreshFitnessState();
+});
 
 function handleFile(providerId, file) {
   if (!file) return;

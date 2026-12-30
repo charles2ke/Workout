@@ -176,29 +176,37 @@ function getEntry(log, dateKey, key, legacyKey) {
 // dropped so empty days never show up in the history or streak.
 function updateEntry(log, dateKey, dayId, key, patch, legacyKey) {
   const session = log[dateKey] || { dayId, entries: {} };
-  session.dayId = dayId;
+  const updatedSession = { dayId, entries: { ...session.entries } };
 
   const merged = sanitizeEntry({ ...getEntry(log, dateKey, key, legacyKey), ...patch });
-  if (legacyKey && legacyKey !== key) delete session.entries[legacyKey];
+  if (legacyKey && legacyKey !== key) delete updatedSession.entries[legacyKey];
   if (merged) {
-    session.entries[key] = merged;
+    updatedSession.entries[key] = merged;
   } else {
-    delete session.entries[key];
+    delete updatedSession.entries[key];
   }
 
-  if (Object.keys(session.entries).length === 0) {
+  const next = { ...log };
+  if (Object.keys(updatedSession.entries).length === 0) {
+    delete next[dateKey];
+  } else {
+    next[dateKey] = updatedSession;
+  }
+
+  if (!saveLog(next)) throw new Error("Could not save workout log.");
+  if (next[dateKey]) {
+    log[dateKey] = updatedSession;
+  } else {
     delete log[dateKey];
-  } else {
-    log[dateKey] = session;
   }
-
-  saveLog(log);
   return log;
 }
 
 function clearSession(log, dateKey) {
+  const next = { ...log };
+  delete next[dateKey];
+  if (!saveLog(next)) throw new Error("Could not save workout log.");
   delete log[dateKey];
-  saveLog(log);
   return log;
 }
 

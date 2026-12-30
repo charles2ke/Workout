@@ -270,6 +270,7 @@ function sanitizeCustomExercise(raw) {
   const id = cleanText(raw.id, 100);
   const name = cleanText(raw.name, LIMITS.name);
   if (!id.startsWith("custom-") || !name) return null;
+  const csvIdentity = cleanText(raw.csvIdentity, 256);
   return {
     id,
     name,
@@ -281,18 +282,40 @@ function sanitizeCustomExercise(raw) {
     difficulty: "Custom",
     illustration: "custom",
     notes: cleanText(raw.notes, LIMITS.notes),
+    ...(csvIdentity ? { csvIdentity } : {}),
     custom: true
   };
 }
 
+function loggedCustomExerciseIds() {
+  const log = Object(storage.get("workoutLog", null));
+  const ids = new Set();
+  for (const session of Object.values(log)) {
+    for (const id of Object.keys(Object(Object(session).entries))) {
+      if (id.startsWith("custom-")) ids.add(id);
+    }
+  }
+  return ids;
+}
+
 function loadProgram() {
   const saved = Object(storage.get(PROGRAM_KEY, null));
-  const program = { days: {}, customExercises: [] };
+  const program = { days: {}, customExercises: [], retiredCustomExerciseIds: [] };
 
   for (const raw of Array.isArray(saved.customExercises) ? saved.customExercises : []) {
     const exercise = sanitizeCustomExercise(raw);
     if (exercise && !findExercise(program, exercise.id)) program.customExercises.push(exercise);
   }
+
+  const activeIds = new Set(program.customExercises.map(({ id }) => id));
+  const loggedIds = loggedCustomExerciseIds();
+  program.retiredCustomExerciseIds = [...new Set(
+    (Array.isArray(saved.retiredCustomExerciseIds) ? saved.retiredCustomExerciseIds : [])
+      .map((id) => cleanText(id, 100))
+      .filter((id) => id.startsWith("custom-"))
+      .concat([...loggedIds])
+      .filter((id) => !activeIds.has(id))
+  )];
 
   const savedDays = Object(saved.days);
   for (const { id: dayId } of WORKOUT_DATA) {
@@ -392,12 +415,20 @@ function updateExercise(program, dayId, exerciseId, patch) {
 function createCustomExercise(program, fields) {
   const slug = cleanText(fields.name, LIMITS.name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   const base = `custom-${slug || "exercise"}`;
+  const retiredIds = Array.isArray(program.retiredCustomExerciseIds) ? program.retiredCustomExerciseIds : [];
   let id = base;
-  for (let suffix = 2; findExercise(program, id); suffix += 1) id = `${base}-${suffix}`;
+  for (let suffix = 2; findExercise(program, id) || retiredIds.includes(id); suffix += 1) id = `${base}-${suffix}`;
 
   const exercise = sanitizeCustomExercise({ ...fields, id });
   if (!exercise) throw new Error("Give the exercise a name first.");
-  return { program: { ...program, customExercises: [...program.customExercises, exercise] }, exercise };
+  return {
+    program: {
+      ...program,
+      customExercises: [...program.customExercises, exercise],
+      retiredCustomExerciseIds: retiredIds
+    },
+    exercise
+  };
 }
 
 function deleteCustomExercise(program, exerciseId) {
@@ -405,12 +436,22 @@ function deleteCustomExercise(program, exerciseId) {
   for (const [dayId, items] of Object.entries(program.days)) {
     days[dayId] = items.filter((item) => item.id !== exerciseId);
   }
-  return { days, customExercises: program.customExercises.filter((exercise) => exercise.id !== exerciseId) };
+  const customExercises = program.customExercises.filter((exercise) => exercise.id !== exerciseId);
+  const retiredCustomExerciseIds = Array.isArray(program.retiredCustomExerciseIds) ? program.retiredCustomExerciseIds : [];
+  const wasCustomExerciseDeleted = customExercises.length !== program.customExercises.length;
+  return {
+    ...program,
+    days,
+    customExercises,
+    retiredCustomExerciseIds: wasCustomExerciseDeleted && !retiredCustomExerciseIds.includes(exerciseId)
+      ? [...retiredCustomExerciseIds, exerciseId]
+      : retiredCustomExerciseIds
+  };
 }
 
 // Custom exercises stay in the library so logged history keeps its names.
 function restoreProgram(program) {
-  return { days: {}, customExercises: program.customExercises };
+  return { ...program, days: {}, customExercises: program.customExercises };
 }
 
 // Splits the library into likely substitutes (same muscle group) and the rest,
