@@ -210,7 +210,7 @@ function createVideoControls(exercise) {
 let workoutLog = loadLog();
 let program = loadProgram();
 let programDays = resolveDays(program);
-const unit = loadUnit();
+let unit = loadUnit();
 
 // Only the plan's own exercises predate stable ids. A custom exercise may share
 // a name with one of them and must not adopt its history.
@@ -626,36 +626,149 @@ function refreshLogViews() {
   renderHistory();
 }
 
-bindLogControls(workoutContent, {
-  unit,
-  getEntry: ({ dataset }) => getEntry(workoutLog, getLocalDateKey(), dataset.exerciseKey, dataset.legacyExerciseKey),
-  applyPatch(card, patch) {
-    const { dataset } = card;
-    try {
-      workoutLog = updateEntry(workoutLog, getLocalDateKey(), dataset.dayId, dataset.exerciseKey, patch, dataset.legacyExerciseKey);
-    } catch {
-      refreshCardLogControls({ exerciseKey: dataset.exerciseKey, legacyExerciseKey: dataset.legacyExerciseKey });
+// The log controls convert with the unit they were bound with, so their
+// listeners are replaced whenever the unit changes.
+let logControlListeners;
+
+function bindCardLogControls(inputUnit = unit) {
+  logControlListeners?.abort();
+  logControlListeners = new AbortController();
+  const { signal } = logControlListeners;
+  const container = {
+    addEventListener: (type, listener) => workoutContent.addEventListener(type, listener, { signal })
+  };
+
+  bindLogControls(container, {
+    unit: inputUnit,
+    getEntry: ({ dataset }) => getEntry(workoutLog, getLocalDateKey(), dataset.exerciseKey, dataset.legacyExerciseKey),
+    applyPatch(card, patch) {
+      const { dataset } = card;
+      try {
+        workoutLog = updateEntry(workoutLog, getLocalDateKey(), dataset.dayId, dataset.exerciseKey, patch, dataset.legacyExerciseKey);
+      } catch {
+        refreshCardLogControls({ exerciseKey: dataset.exerciseKey, legacyExerciseKey: dataset.legacyExerciseKey });
+        refreshLogViews();
+        streakDisplay.textContent = "Could not save workout log.";
+        return false;
+      }
+      refreshCardLogControls({
+        exerciseKey: dataset.exerciseKey,
+        legacyExerciseKey: dataset.legacyExerciseKey,
+        exceptCard: card
+      });
       refreshLogViews();
-      streakDisplay.textContent = "Could not save workout log.";
-      return false;
+      return true;
+    },
+    createControls: createCardLogControls
+  });
+}
+
+bindCardLogControls();
+
+// Replacing a focused control resets the browser's native change tracking.
+// Persist its carried draft on the next blur, but never when it is replaced
+// again by a storage refresh or after its ordinary change handler has run.
+const carriedLogInputs = new WeakMap();
+workoutContent.addEventListener("input", (event) => {
+  carriedLogInputs.delete(event.target);
+});
+workoutContent.addEventListener("change", (event) => {
+  const input = event.target;
+  const draft = carriedLogInputs.get(input);
+  if (!draft) return;
+  carriedLogInputs.delete(input);
+  if (input.value !== draft.display) return;
+  event.stopImmediatePropagation();
+  if (draft.badInput) {
+    input.classList.add("is-invalid");
+    input.setAttribute("aria-invalid", "true");
+    return;
+  }
+  // Validate and save the original input in its original unit. Its rounded
+  // display in the new unit may not satisfy that unit's half-unit step.
+  input.value = draft.raw;
+  bindCardLogControls(draft.unit);
+  try {
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  } finally {
+    bindCardLogControls();
+    input.value = draft.display;
+    if (input.isConnected && input.dataset.setField) {
+      // The shared handler derived totals using the draft's original unit.
+      const card = input.closest(".exercise-card");
+      const selector = ".log-fields [data-log-field=weight]";
+      card.querySelector(selector).value = createCardLogControls(card).querySelector(selector).value;
     }
-    refreshCardLogControls({
-      exerciseKey: dataset.exerciseKey,
-      legacyExerciseKey: dataset.legacyExerciseKey,
-      exceptCard: card
-    });
-    refreshLogViews();
-    return true;
-  },
-  createControls: createCardLogControls
+  }
+}, true);
+workoutContent.addEventListener("focusout", (event) => {
+  const input = event.target;
+  if (carriedLogInputs.has(input) && input.isConnected) input.dispatchEvent(new Event("change", { bubbles: true }));
 });
 
-// Another tab (the progress page, or a restored backup) changed the log or
-// program: pick it up so this page does not keep showing or saving stale data.
+// What has been typed into the focused log field but not yet committed.
+function pendingLogValue() {
+  const input = document.activeElement;
+  if (!workoutContent.contains(input) || !input.matches(".log-input")) return null;
+  const carried = carriedLogInputs.get(input);
+  if (carried && input.value === carried.display) return carried;
+  const card = input.closest(".exercise-card");
+  const index = [...card.querySelectorAll(".log-input")].indexOf(input);
+  const saved = createCardLogControls(card).querySelectorAll(".log-input")[index].value;
+  const badInput = input.validity.badInput;
+  return input.value === saved && !badInput ? null : { raw: input.value, unit, badInput };
+}
+
+// Switches units in place: a reload would discard running rest timers and
+// anything typed but not saved, such as calculator weights.
+function syncUnit({ preservePending }) {
+  const next = loadUnit();
+  if (next === unit) return;
+  const oldUnit = unit;
+
+  const convert = (value) => {
+    const number = toNumber(value);
+    return number === null ? value : String(toDisplayWeight(toKilograms(number, oldUnit), next));
+  };
+  const target = convert(plateTargetInput.value);
+  const bar = toNumber(plateBarInput.value) === DEFAULT_BAR[unit]
+    ? String(DEFAULT_BAR[next])
+    : convert(plateBarInput.value);
+  const pending = preservePending ? pendingLogValue() : null;
+  carriedLogInputs.delete(document.activeElement);
+
+  unit = next;
+  applyUnit();
+  plateTargetInput.value = target;
+  plateBarInput.value = bar;
+  renderCalculator();
+  showProfileWeight(profileWeight);
+  refreshCardLogControls();
+  // Carried over without saving: changing the unit must not write the log.
+  if (pending !== null) {
+    const input = document.activeElement;
+    const { logField, setField } = input.dataset;
+    const number = toNumber(pending.raw);
+    input.value = (logField === "weight" || setField === "weight") && number !== null
+      ? String(toDisplayWeight(toKilograms(number, pending.unit), next))
+      : pending.raw;
+    carriedLogInputs.set(input, { ...pending, display: input.value });
+    input.classList.toggle("is-invalid", pending.badInput);
+    input.setAttribute("aria-invalid", pending.badInput ? "true" : "false");
+  }
+  refreshLogViews();
+  bindCardLogControls();
+}
+
+// Another tab (the progress or settings page, or a restored backup) changed
+// stored data: pick it up so this page does not keep showing or saving stale data.
 window.addEventListener("storage", (event) => {
   if (event.key === WORKOUT_LOG_KEY || event.key === null) {
     workoutLog = loadLog();
   }
+  // Only displays the profile: writing it back would echo between open tabs.
+  if (event.key === "profile" || event.key === null) showProfile({ keepBlank: true });
+  if (event.key === Common.UNIT_KEY || event.key === null) syncUnit({ preservePending: event.key !== null });
   if (event.key === WORKOUT_LOG_KEY) {
     refreshCardLogControls();
     refreshLogViews();
@@ -706,7 +819,7 @@ let profileWeight = "";
 
 function showProfileWeight(kilograms) {
   profileWeight = kilograms;
-  weightInput.value = unit === "lb" ? String(toDisplayWeight(Number(kilograms), unit)) : kilograms;
+  weightInput.value = unit === "lb" && kilograms !== "" ? String(toDisplayWeight(Number(kilograms), unit)) : kilograms;
 }
 
 function applyProfilePreferences() {
@@ -946,6 +1059,19 @@ function applyUnit() {
 }
 
 // ===== Initialization =====
+// Fills the profile fields from storage without writing to it.
+// Live sync keeps blank fields, which the other tab may still be editing.
+function showProfile({ keepBlank = false } = {}) {
+  const savedProfile = storage.get("profile", PROFILE_DEFAULTS);
+  const pick = (field) => (keepBlank ? savedProfile[field] ?? PROFILE_DEFAULTS[field] : savedProfile[field] || PROFILE_DEFAULTS[field]);
+  nameInput.value = pick("name");
+  ageInput.value = pick("age");
+  ethnicityInput.value = pick("ethnicity");
+  if (!ethnicityInput.value) ethnicityInput.value = "Indian";
+  heightInput.value = pick("height");
+  showProfileWeight(pick("weight"));
+}
+
 function initWorkoutProgram() {
   /* istanbul ignore next */
   if (!Array.isArray(WORKOUT_DATA) || WORKOUT_DATA.length === 0) {
@@ -963,19 +1089,7 @@ function initWorkoutProgram() {
 
   applyVisibilityPreferences();
 
-  const savedProfile = storage.get("profile", {
-    name: "Tito",
-    age: "42",
-    ethnicity: "Indian",
-    height: "5'11\"",
-    weight: "77"
-  });
-  nameInput.value = savedProfile.name || "Tito";
-  ageInput.value = savedProfile.age || "42";
-  ethnicityInput.value = savedProfile.ethnicity || "Indian";
-  if (!ethnicityInput.value) ethnicityInput.value = "Indian";
-  heightInput.value = savedProfile.height || "5'11\"";
-  showProfileWeight(savedProfile.weight || PROFILE_DEFAULTS.weight);
+  showProfile();
   applyProfilePreferences();
 
   activateDay(getInitialDayId());

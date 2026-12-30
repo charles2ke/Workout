@@ -68,6 +68,36 @@ describe("JSON backup", () => {
     expect(stored()).toEqual(DATA);
   });
 
+  test("rolls back in reverse order when quota depends on the total stored size", () => {
+    const before = {
+      profile: { name: "x".repeat(100) },
+      workoutLog: { note: "old" },
+      prefs: { showNotes: true }
+    };
+    store(before);
+    const setItem = Storage.prototype.setItem;
+    const size = () => Object.keys(localStorage).reduce((total, key) =>
+      total + key.length + localStorage.getItem(key).length, 0);
+    const quota = size();
+    const writes = [];
+    jest.spyOn(Storage.prototype, "setItem").mockImplementation(function (key, value) {
+      writes.push(key);
+      if (key === "prefs") throw new Error("quota");
+      const current = this.getItem(key);
+      const nextSize = size() - (current === null ? 0 : key.length + current.length) + key.length + value.length;
+      if (nextSize > quota) throw new Error("quota");
+      setItem.call(this, key, value);
+    });
+
+    expect(() => restoreBackup({
+      profile: { name: "x" },
+      workoutLog: { note: "y".repeat(60) },
+      prefs: { showNotes: false }
+    })).toThrow("existing data was kept");
+    expect(stored()).toEqual(before);
+    expect(writes).toEqual(["profile", "workoutLog", "prefs", "workoutLog", "profile"]);
+  });
+
   test("rejects damaged nested workout and measurement data", () => {
     const damagedLog = JSON.stringify({
       app: "7-day-workout", version: 1,
@@ -323,6 +353,70 @@ describe("CSV", () => {
     const collision = importInto(collisionCsv, { program });
     expect(collision.created).toBe(1);
     expect(collision.program.customExercises).toHaveLength(2);
+  });
+
+  test.each([
+    ["the colliding ID appears first", false],
+    ["the later ID appears first", true]
+  ])("keeps generated IDs distinct when %s", (_description, reverse) => {
+    const program = {
+      days: {},
+      customExercises: [{ id: "custom-foreign", name: "Existing Name" }],
+      retiredCustomExerciseIds: ["custom-retired"]
+    };
+    const collisionRow = "2026-09-01,Imported Name,custom-foreign,yes,1,Working,,5,,,";
+    const laterIdRow = "2026-09-01,Imported Name,custom-imported-name,yes,1,Working,,6,,,";
+    const rows = reverse ? [laterIdRow, collisionRow] : [collisionRow, laterIdRow];
+    const csv = [
+      "Date,Exercise,Exercise ID,Done,Set,Set Type,Sets,Reps,Weight (kg),Weight (lb),RPE",
+      ...rows
+    ].join("\n");
+
+    const first = importInto(csv, { program });
+    const remapped = first.program.customExercises.find(({ csvIdentity }) =>
+      csvIdentity === "custom-foreign\u0000imported name");
+    const laterId = first.program.customExercises.find(({ id }) => id === "custom-imported-name");
+    expect(first).toMatchObject({ created: 2, imported: 2, kept: 0 });
+    expect(remapped).toBeDefined();
+    expect(laterId).toBeDefined();
+    expect(remapped.id).not.toBe(laterId.id);
+    expect(first.log["2026-09-01"].entries[remapped.id].setList[0].reps).toBe(5);
+    expect(first.log["2026-09-01"].entries[laterId.id].setList[0].reps).toBe(6);
+    expect(first.program.retiredCustomExerciseIds).toEqual(["custom-retired"]);
+
+    store({ program: first.program, workoutLog: first.log });
+    const Program = require("./program.js");
+    const reloadedProgram = Program.loadProgram();
+    const reloadedLog = stored().workoutLog;
+    expect(reloadedProgram.retiredCustomExerciseIds).toEqual(["custom-retired"]);
+    expect(reloadedProgram.customExercises.some(({ csvIdentity }) =>
+      csvIdentity === "custom-foreign\u0000imported name")).toBe(true);
+
+    const repeated = importInto(csv, { program: reloadedProgram, log: reloadedLog });
+    expect(repeated).toMatchObject({ created: 0, imported: 0, kept: 2 });
+  });
+
+  test("preserves existing log entries while importing collision and built-in rows", () => {
+    const program = { days: {}, customExercises: [{ id: "custom-foreign", name: "Existing Name" }] };
+    const existing = {
+      "2026-09-01": { dayId: "tue", entries: {
+        "custom-foreign": { done: true, sets: 1, reps: 99, weight: null },
+        plank: { done: true, sets: 1, reps: 50, weight: null }
+      } }
+    };
+    const before = JSON.stringify(existing);
+    const csv = [
+      "Date,Exercise,Exercise ID,Done,Set,Set Type,Sets,Reps,Weight (kg),Weight (lb),RPE",
+      "2026-09-01,Imported Name,custom-foreign,yes,1,Working,,5,,,",
+      "2026-09-01,Imported Name,custom-imported-name,yes,1,Working,,6,,,",
+      "2026-09-01,Plank,plank,yes,1,Working,,8,,,"
+    ].join("\n");
+
+    const result = importInto(csv, { program, log: existing });
+    expect(result).toMatchObject({ created: 2, imported: 2, kept: 1 });
+    expect(result.log["2026-09-01"].entries["custom-foreign"].reps).toBe(99);
+    expect(result.log["2026-09-01"].entries.plank.reps).toBe(50);
+    expect(JSON.stringify(existing)).toBe(before);
   });
 
   test("reuses a non-slug own custom ID when it is free", () => {

@@ -223,7 +223,7 @@ function restoreBackup(data) {
   if (successful === null) return;
 
   let rollbackFailed = false;
-  for (const key of successful) {
+  for (const key of successful.reverse()) {
     const ok = before[key] === undefined ? storage.remove(key) : storage.set(key, before[key]);
     if (!ok) rollbackFailed = true;
   }
@@ -401,6 +401,9 @@ function importCsv(text, { log, program, unit }) {
 
   const groups = new Map();
   const resolved = new Map();
+  const importedCustomIds = new Set(rows
+    .map(({ id }) => id)
+    .filter((id) => id.startsWith("custom-") && id.trim() === id && id.length <= 100));
   for (const row of rows) {
     const name = row.name.slice(0, LIMITS.name).trim();
     if (row.own && (row.id.trim() !== row.id || row.id.length > 100)) {
@@ -437,8 +440,15 @@ function importCsv(text, { log, program, unit }) {
       const canReuseId = ownCustomId &&
         !library.some(({ id }) => id === row.id) &&
         !reserved.includes(row.id);
-      const generated = createCustomExercise(result.program, { name });
-      result.program = generated.program;
+      const generationReservations = [...new Set([...reserved, ...importedCustomIds])];
+      const generated = createCustomExercise({
+        ...result.program,
+        retiredCustomExerciseIds: generationReservations
+      }, { name });
+      result.program = {
+        ...generated.program,
+        retiredCustomExerciseIds: reserved
+      };
       exercise = generated.exercise;
       if (canReuseId) {
         const generatedId = exercise.id;

@@ -1555,6 +1555,269 @@ describe("workout.js", () => {
       expect(byId("plate-bar").value).toBe("45");
     });
 
+    const changeElsewhere = (key, value) => {
+      localStorage.setItem(key, JSON.stringify(value));
+      window.dispatchEvent(Object.assign(new Event("storage"), { key }));
+    };
+
+    test("shows a profile changed in another tab without writing it back", () => {
+      const profile = { name: "Asha", age: "30", ethnicity: "Indian", height: "170 cm", weight: "60" };
+      localStorage.setItem("profile", JSON.stringify(profile));
+      const setItem = jest.spyOn(Storage.prototype, "setItem");
+      window.dispatchEvent(Object.assign(new Event("storage"), { key: "profile" }));
+
+      expect(byId("name-input").value).toBe("Asha");
+      expect(byId("weight-input").value).toBe("60");
+      expect(setItem).not.toHaveBeenCalled();
+      type("age-input", "31");
+      expect(stored("profile")).toEqual({ ...profile, age: "31" });
+
+      changeElsewhere("profile", { ...profile, name: "", weight: "" });
+      expect(byId("weight-input").value).toBe("");
+      type("age-input", "32");
+      expect(stored("profile")).toEqual({ ...profile, name: "", age: "32", weight: "" });
+
+      changeElsewhere("profile", {});
+      expect(byId("name-input").value).toBe("Tito");
+      expect(byId("weight-input").value).toBe("77");
+      expect(stored("profile")).toEqual({});
+    });
+
+    test("switches units changed in another tab, keeping typed values", () => {
+      const weight = () => card().querySelector("[data-log-field=weight]");
+      type("plate-target", "100");
+      card().querySelector("[data-rest-start]").click();
+      change(weight(), "40");
+      weight().focus();
+      weight().value = "50";
+      const setItem = jest.spyOn(Storage.prototype, "setItem");
+      changeElsewhere("units", "lb");
+
+      // Only the other tab's own write: the pending value is shown, not saved.
+      expect(setItem.mock.calls.map(([key]) => key)).toEqual(["units"]);
+      setItem.mockRestore();
+      expect(entry().weight).toBe(40);
+      expect(weight().value).toBe("110.2");
+      expect(byId("weight-input").value).toBe("169.8");
+      expect(byId("weight-input").getAttribute("aria-label")).toBe("Weight in pounds");
+      expect(byId("plate-target").value).toBe("220.5");
+      expect(byId("plate-bar").value).toBe("45");
+      expect(card().querySelector(".exercise-rest").classList).toContain("resting");
+
+      change(weight(), "45");
+      expect(entry().weight).toBe(20.412);
+      type("weight-input", "150");
+      expect(stored("profile").weight).toBe("68.039");
+
+      changeElsewhere("units", "kg");
+      expect(weight().value).toBe("20.41");
+      weight().focus();
+      weight().value = "";
+      changeElsewhere("units", "lb");
+      expect(weight().value).toBe("");
+      expect(entry().weight).toBe(20.412);
+    });
+
+    test("a carried weight is saved on blur without further typing, and only once", () => {
+      const weight = () => card().querySelector("[data-log-field=weight]");
+      change(weight(), "40");
+      weight().focus();
+      weight().value = "50";
+      changeElsewhere("units", "lb");
+      expect(entry().weight).toBe(40);
+      const setItem = jest.spyOn(Storage.prototype, "setItem");
+
+      byId("plate-target").focus();
+
+      expect(entry().weight).toBe(50);
+      expect(setItem.mock.calls.filter(([key]) => key === "workoutLog")).toHaveLength(1);
+      setItem.mockClear();
+      weight().focus();
+      weight().value = "135";
+      changeElsewhere("units", "kg");
+      dispatchChange(weight());
+      byId("plate-target").focus();
+      expect(setItem.mock.calls.filter(([key]) => key === "workoutLog")).toHaveLength(1);
+    });
+
+    test("a carried per-set weight refreshes derived totals in the displayed unit", () => {
+      const weight = () => card().querySelector("[data-set-field=weight]");
+      const total = () => card().querySelector(".log-fields [data-log-field=weight]");
+      card().querySelector("[data-add-set]").click();
+      change(weight(), "40");
+      weight().focus();
+      weight().value = "50";
+      changeElsewhere("units", "lb");
+      expect(entry().setList[0].weight).toBe(40);
+
+      byId("plate-target").focus();
+
+      expect(entry().setList[0].weight).toBe(50);
+      expect(weight().value).toBe("110.2");
+      expect(total().value).toBe("110.2");
+    });
+
+    test("a failed carried per-set save safely restores the stored weight", () => {
+      const weight = () => card().querySelector("[data-set-field=weight]");
+      card().querySelector("[data-add-set]").click();
+      change(weight(), "40");
+      weight().focus();
+      weight().value = "50";
+      changeElsewhere("units", "lb");
+      const setItem = Storage.prototype.setItem;
+      jest.spyOn(Storage.prototype, "setItem").mockImplementation(function (key, value) {
+        if (key === "workoutLog") throw new Error("quota");
+        return setItem.call(this, key, value);
+      });
+      const errors = jest.fn((event) => event.preventDefault());
+      window.addEventListener("error", errors);
+      try {
+        byId("plate-target").focus();
+
+        expect(errors).not.toHaveBeenCalled();
+        expect(entry().setList[0].weight).toBe(40);
+        expect(weight().value).toBe("88.2");
+        expect(card().querySelector(".log-fields [data-log-field=weight]").value).toBe("88.2");
+        expect(byId("streak-display").textContent).toBe("Could not save workout log.");
+      } finally {
+        window.removeEventListener("error", errors);
+      }
+    });
+
+    test("a carried weight retains original precision through repeated switches", () => {
+      const weight = () => card().querySelector("[data-log-field=weight]");
+      change(weight(), "40");
+      weight().focus();
+      weight().value = "50";
+      changeElsewhere("units", "lb");
+      changeElsewhere("units", "kg");
+      expect(weight().value).toBe("50");
+      changeElsewhere("units", "lb");
+      byId("plate-target").focus();
+      expect(entry().weight).toBe(50);
+
+      weight().focus();
+      weight().value = "";
+      changeElsewhere("units", "kg");
+      byId("plate-target").focus();
+      expect(stored("workoutLog")).toEqual({});
+    });
+
+    test("an invalid number draft never becomes a persisted clear after switching units", () => {
+      const weight = () => card().querySelector("[data-log-field=weight]");
+      change(weight(), "40");
+      weight().focus();
+      weight().value = "";
+      Object.defineProperty(weight(), "validity", { value: { badInput: true } });
+      changeElsewhere("units", "lb");
+      expect(weight().getAttribute("aria-invalid")).toBe("true");
+      byId("plate-target").focus();
+      expect(entry().weight).toBe(40);
+      expect(weight().getAttribute("aria-invalid")).toBe("true");
+    });
+
+    test("typing into a carried field uses the current unit instead of the original draft", () => {
+      const weight = () => card().querySelector("[data-log-field=weight]");
+      change(weight(), "40");
+      weight().focus();
+      weight().value = "50";
+      changeElsewhere("units", "lb");
+      weight().value = "45";
+      dispatchInput(weight());
+      dispatchChange(weight());
+      expect(entry().weight).toBe(20.412);
+
+      weight().value = "90";
+      changeElsewhere("units", "kg");
+      change(weight(), "60");
+      expect(entry().weight).toBe(60);
+    });
+
+    test("a clear with a focused per-set draft resets state without errors or stale writes", () => {
+      card().querySelector("[data-add-set]").click();
+      card().querySelector("[data-add-set]").click();
+      const weight = card().querySelector("[data-set-index='1'] [data-set-field=weight]");
+      weight.focus();
+      weight.value = "100";
+      changeElsewhere("units", "lb");
+      const errors = jest.fn((event) => event.preventDefault());
+      window.addEventListener("error", errors);
+      const setItem = jest.spyOn(Storage.prototype, "setItem");
+      try {
+        localStorage.clear();
+        window.dispatchEvent(Object.assign(new Event("storage"), { key: null }));
+        byId("plate-target").focus();
+        expect(errors).not.toHaveBeenCalled();
+        expect(setItem.mock.calls.filter(([key]) => key === "workoutLog" || key === "profile")).toHaveLength(0);
+        expect(stored("workoutLog")).toBeNull();
+        expect(card().querySelectorAll(".log-set")).toHaveLength(0);
+      } finally {
+        window.removeEventListener("error", errors);
+      }
+    });
+
+    test("handles each edit once, in the current unit, after repeated unit changes", () => {
+      const weight = () => card().querySelector("[data-log-field=weight]");
+      const moreReps = () => card().querySelector("[data-step-field=reps][data-step-delta='1']").click();
+      for (const next of ["lb", "kg", "lb"]) changeElsewhere("units", next);
+
+      moreReps();
+      moreReps();
+      expect(entry().reps).toBe(2);
+      change(weight(), "45");
+      expect(entry().weight).toBe(20.412);
+      card().querySelector("[data-add-set]").click();
+      const sets = entry().setList.length;
+      card().querySelector("[data-add-set]").click();
+      expect(entry().setList).toHaveLength(sets + 1);
+      card().querySelector("[data-remove-set]").click();
+      expect(entry().setList).toHaveLength(sets);
+
+      const setWeight = () => card().querySelector("[data-set-field=weight]");
+      change(setWeight(), "90");
+      expect(entry().setList[0].weight).toBe(40.823);
+      const setReps = () => card().querySelector("[data-set-field=reps]");
+      setReps().focus();
+      setReps().value = "7";
+      changeElsewhere("units", "kg");
+      expect(setReps().value).toBe("7");
+      expect(entry().setList[0].reps).toBe(2);
+    });
+
+    test("a unit change keeps custom or empty calculator and profile fields", () => {
+      type("weight-input", "");
+      type("plate-bar", "15");
+      card().querySelector("[data-log-field=weight]").focus();
+      changeElsewhere("units", "lb");
+      expect(byId("plate-bar").value).toBe("33.1");
+      expect(byId("plate-target").value).toBe("");
+      expect(byId("weight-input").value).toBe("");
+      expect(stored("workoutLog")).toBeNull();
+
+      type("plate-bar", "");
+      changeElsewhere("units", "lb");
+      changeElsewhere("units", "kg");
+      expect(byId("plate-bar").value).toBe("");
+    });
+
+    test("clearing storage in another tab resets the profile and unit", () => {
+      changeElsewhere("units", "lb");
+      type("name-input", "Asha");
+      card().querySelector("[data-log-field=weight]").focus();
+      card().querySelector("[data-log-field=weight]").value = "45";
+      localStorage.clear();
+      window.dispatchEvent(Object.assign(new Event("storage"), { key: null }));
+
+      expect(byId("name-input").value).toBe("Tito");
+      expect(byId("weight-input").value).toBe("77");
+      expect(byId("weight-input").getAttribute("aria-label")).toBe("Weight in kilograms");
+      expect(byId("plate-bar").value).toBe("20");
+      expect(stored("profile")).toBeNull();
+      expect(stored("workoutLog")).toBeNull();
+      change(card().querySelector("[data-log-field=weight]"), "45");
+      expect(entry().weight).toBe(45);
+    });
+
     test("the calculator shows plates and warm-up sets", () => {
       type("plate-target", "101");
       expect(byId("plate-result").textContent).toBe("101 kg: 25 + 15 per side (makes 100 kg)");
