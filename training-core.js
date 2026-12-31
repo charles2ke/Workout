@@ -13,7 +13,7 @@
 const { storage, getLocalDateKey, shiftDateKey, round, toNumber, toDisplayWeight } = (typeof window !== "undefined" && window.WorkoutCommon) || require("./common.js");
 
 /* istanbul ignore next -- browser global in the page, require() under Jest */
-const { getEntry, lastPerformance, countedSets } = (typeof window !== "undefined" && window.WorkoutLog) || require("./workout-log.js");
+const { getEntry, lastPerformance, countedSets, logFieldsFor, validateLogValue } = (typeof window !== "undefined" && window.WorkoutLog) || require("./workout-log.js");
 
 // ===== Statistics =====
 const METRICS = [
@@ -98,6 +98,16 @@ function floorTo(value, step) {
   return Math.floor(round(value / step, 6)) * step;
 }
 
+function formatLoad(value) {
+  return String(round(value, 2)).replace(/\.0$/, "");
+}
+
+function snapLoadIncrement(weight, step, unit) {
+  const spec = logFieldsFor(unit).find(({ field }) => field === "weight");
+  const grid = spec.step;
+  return round(round(weight + step, 2) / grid, 0) * grid;
+}
+
 // Drop sets are lighter by design, so they say nothing about the next weight.
 function suggestionBasis(performance) {
   if (!performance) return null;
@@ -124,7 +134,11 @@ function suggestNext(log, { key, legacyKey, beforeDateKey, target, rounds, unit 
 
   if (basis.lowestReps >= range.max && basis.count >= rounds) {
     if (weight === null) return `Next: add a little load or a few reps — every set reached ${range.max}.`;
-    return `Next: try ${round(weight + step, 2)} ${unit} (+${step}) — every set reached ${range.max} reps.`;
+    const nextWeight = snapLoadIncrement(weight, step, unit);
+    const accepted = validateLogValue("weight", String(nextWeight), unit).valid;
+    if (!accepted) return `Next: stay at ${load} — every set reached ${range.max} reps; no higher load fits this unit.`;
+    const increase = round(nextWeight - weight, 2);
+    return `Next: try ${formatLoad(nextWeight)} ${unit} (+${increase}) — every set reached ${range.max} reps.`;
   }
 
   if (basis.lowestReps < range.min) {

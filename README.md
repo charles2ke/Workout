@@ -56,7 +56,7 @@ A lightweight, dependency-free weekly workout planner. No frameworks, no bundler
 On the settings page, all processed in the browser:
 
 - **JSON backup** — profile, workout log, program, custom exercises, measurements, settings and imported fitness data in one file. Restoring replaces what is on the device. Provider sign-ins and API settings are deliberately left out, and the file is not encrypted
-- **CSV** — the workout history for a spreadsheet, one row per set (or per exercise when only totals were logged), with weights in both kg and lb. Importing accepts this app's own CSV and files in the Strong and Hevy column layouts; entries you already logged are kept, and unknown exercises become custom ones
+- **CSV** — the workout history for a spreadsheet, one row per set (or per exercise when only totals were logged), with the program day and weights in both kg and lb. Importing accepts this app's own CSV and files in the Strong and Hevy column layouts; entries you already logged are kept, and unknown exercises become custom ones. Files without a program day use the calendar weekday
 
 Apple Health, progress photos and syncing between devices are not supported.
 

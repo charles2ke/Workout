@@ -313,9 +313,15 @@ function renderTabs(days) {
   tabsNav.replaceChildren(fragment);
 }
 
-function renderDays(days) {
-  // Any running rest timer belongs to a card that is about to be replaced.
-  stopActiveRest();
+function renderDays(days, { preserveCards = false } = {}) {
+  // Full renders replace every card; editor renders reuse unchanged cards.
+  if (!preserveCards) stopActiveRest();
+  const existingCards = new Map(
+    Array.from(workoutContent.querySelectorAll(".exercise-card"), (card) => [
+      `${card.dataset.dayId}:${card.dataset.exerciseKey}`,
+      card
+    ])
+  );
   const fragment = document.createDocumentFragment();
 
   days.forEach((day) => {
@@ -352,6 +358,17 @@ function renderDays(days) {
     grid.setAttribute("aria-label", `${day.label} exercises`);
 
     day.exercises.forEach((exercise) => {
+      const cardKey = `${day.id}:${exerciseIdentity(exercise)}`;
+      const previousCard = preserveCards ? existingCards.get(cardKey) : null;
+      const signature = JSON.stringify({
+        exercise: { ...exercise, group: exercise.group ?? "" },
+        group: groupText(day, exercise)
+      });
+      if (previousCard?.dataset.renderSignature === signature) {
+        grid.appendChild(previousCard);
+        return;
+      }
+
       const card = document.createElement("article");
       card.className = "exercise-card";
 
@@ -398,6 +415,7 @@ function renderDays(days) {
       card.dataset.exerciseName = exercise.name;
       card.dataset.target = exercise.target;
       card.dataset.rounds = String(exercise.rounds);
+      card.dataset.renderSignature = signature;
 
       const group = groupText(day, exercise);
       info.append(exerciseTitle, stats);
@@ -410,6 +428,31 @@ function renderDays(days) {
         createRestTimer(exercise)
       );
       card.append(svgContainer, info);
+
+      if (previousCard) {
+        const oldRest = previousCard.querySelector(".exercise-rest");
+        const newRest = card.querySelector(".exercise-rest");
+        oldRest.dataset.restSeconds = String(exercise.restSeconds);
+        oldRest.dataset.restRounds = String(exercise.rounds);
+        oldRest.querySelector(".rest-title").textContent = `Rest timer · ${exercise.restSeconds}s`;
+        if (activeRest?.panel !== oldRest) {
+          const { round } = restPanelState(oldRest);
+          const start = oldRest.querySelector(".rest-start");
+          oldRest.classList.remove("resting");
+          oldRest.querySelector(".rest-skip").disabled = true;
+          if (round >= exercise.rounds) {
+            setRestDisplay(oldRest, 0);
+            setRestStatus(oldRest, `All ${exercise.rounds} round(s) complete — no rest needed.`, "done");
+            start.disabled = true;
+          } else {
+            setRestDisplay(oldRest, exercise.restSeconds);
+            setRestStatus(oldRest, `Round ${round + 1} of ${exercise.rounds} — tap when the round is done.`);
+            start.disabled = false;
+          }
+        }
+        newRest.replaceWith(oldRest);
+      }
+
       grid.appendChild(card);
     });
 
@@ -418,6 +461,7 @@ function renderDays(days) {
   });
 
   workoutContent.replaceChildren(fragment);
+  if (preserveCards && activeRest && !activeRest.panel.isConnected) stopActiveRest();
 }
 
 let currentDayId = WORKOUT_DATA[0].id;
@@ -425,12 +469,13 @@ let currentDayId = WORKOUT_DATA[0].id;
 const programEditor = mountProgramEditor(document.getElementById("program-editor"), {
   getProgram: () => program,
   setProgram(next) {
+    if (!saveProgram(next)) return false;
     program = next;
     programDays = resolveDays(program);
-    renderDays(programDays);
+    renderDays(programDays, { preserveCards: true });
     activateDay(currentDayId);
     refreshLogViews();
-    return saveProgram(program);
+    return true;
   },
   getDay: () => programDays.find((day) => day.id === currentDayId)
 });
@@ -991,7 +1036,13 @@ function startRestAfterRound(panel) {
 
     if (remainingRestSeconds <= 0) {
       stopActiveRest();
-      setRestStatus(panel, `Rest complete — start round ${completedRounds + 1} of ${rounds}.`, "done");
+      const { rounds: currentRounds, round: currentRound } = restPanelState(panel);
+      if (currentRound >= currentRounds) {
+        setRestStatus(panel, `All ${currentRounds} round(s) complete — no rest needed.`, "done");
+        panel.querySelector(".rest-start").disabled = true;
+      } else {
+        setRestStatus(panel, `Rest complete — start round ${currentRound + 1} of ${currentRounds}.`, "done");
+      }
       playNotificationTone();
     }
   }, 1000);

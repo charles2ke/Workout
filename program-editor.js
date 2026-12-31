@@ -175,15 +175,17 @@ function mountProgramEditor(root, { getProgram, setProgram, getDay }) {
     const saved = setProgram(program);
     status.textContent = saved ? message : "Could not save the program in this browser.";
     status.className = `timer-status${saved ? " done" : " error"}`;
+    return saved;
   }
 
   // For structural changes, whose controls have to be rebuilt. Focus would be
   // lost with the removed button, so it moves to the editor's heading.
   function commitAndRender(program, message) {
-    commit(program, message);
+    if (!commit(program, message)) return false;
     render();
     heading.tabIndex = -1;
     heading.focus();
+    return true;
   }
 
   equipmentFilter.addEventListener("change", () => {
@@ -198,9 +200,10 @@ function mountProgramEditor(root, { getProgram, setProgram, getDay }) {
     const { itemId } = control.closest("[data-item-id]").dataset;
     const dayId = getDay().id;
     const program = Program.updateExercise(getProgram(), dayId, itemId, { [field]: control.value });
-    commit(program, "Saved.");
+    const saved = commit(program, "Saved.");
     // Show what was stored: out-of-range values fall back to the default.
-    control.value = String(Program.dayItems(program, dayId).find(({ id }) => id === itemId)[field]);
+    const committedProgram = saved ? program : getProgram();
+    control.value = String(Program.dayItems(committedProgram, dayId).find(({ id }) => id === itemId)[field]);
   });
 
   const actions = {
@@ -238,8 +241,9 @@ function mountProgramEditor(root, { getProgram, setProgram, getDay }) {
     }
     try {
       const { program, exercise } = Program.createCustomExercise(getProgram(), fields);
-      commitAndRender(Program.addExercise(program, getDay().id, exercise.id), `${exercise.name} added.`);
-      customForm.reset();
+      if (commitAndRender(Program.addExercise(program, getDay().id, exercise.id), `${exercise.name} added.`)) {
+        customForm.reset();
+      }
     } catch (error) {
       status.textContent = error.message;
       status.className = "timer-status error";

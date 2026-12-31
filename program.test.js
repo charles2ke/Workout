@@ -76,6 +76,42 @@ describe("program.js", () => {
     expect(day.exercises[0].stats).toBe("1 Set • 30 Mins • 30s Rest");
   });
 
+  test("removing all exercises produces a positive zero duration", () => {
+    let program = load();
+    for (const id of ids(program)) program = Program.removeExercise(program, "mon", id);
+    const [day] = Program.resolveDays(program);
+    expect(day.exercises).toEqual([]);
+    expect(day.estimatedMinutes).toBe(0);
+  });
+
+  test("reorder, groups and rep-only targets preserve the modeled day baseline", () => {
+    let program = Program.moveExercise(load(), "mon", SECOND, -1);
+    let [day] = Program.resolveDays(program);
+    expect(day.estimatedMinutes).toBe(45);
+
+    program = load();
+    program = Program.moveExercise(program, "mon", FIRST, 1);
+    [day] = Program.resolveDays(program);
+    expect(day.estimatedMinutes).toBe(45);
+
+    program = Program.updateExercise(program, "mon", FIRST, { target: "10 Reps", group: "A" });
+    [day] = Program.resolveDays(program);
+    expect(day.estimatedMinutes).toBe(45);
+
+    program = Program.updateExercise(program, "mon", FIRST, { restSeconds: "120" });
+    [day] = Program.resolveDays(program);
+    expect(day.estimatedMinutes).toBeGreaterThan(45);
+  });
+
+  test("reordering every original weekday preserves its independent baseline", () => {
+    for (const day of Program.WORKOUT_DATA) {
+      const original = load();
+      const program = { ...original, days: { [day.id]: [...Program.dayItems(original, day.id)].reverse() } };
+      const resolved = Program.resolveDays(program).find(({ id }) => id === day.id);
+      expect(resolved.estimatedMinutes).toBe(day.estimatedMinutes);
+    }
+  });
+
   test("custom exercises get unique ids and need a name", () => {
     let { program } = Program.createCustomExercise(load(), { name: "Гиря" });
     expect(program.customExercises[0]).toMatchObject({ id: "custom-exercise", muscle: "", equipment: "other", target: "8–12 Reps" });

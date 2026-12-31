@@ -234,7 +234,8 @@ function restoreBackup(data) {
 }
 
 // ===== CSV export =====
-const CSV_HEADER = ["Date", "Exercise", "Exercise ID", "Done", "Set", "Set Type", "Sets", "Reps", "Weight (kg)", "Weight (lb)", "RPE"];
+const CSV_HEADER = ["Date", "Program Day", "Exercise", "Exercise ID", "Done", "Set", "Set Type", "Sets", "Reps", "Weight (kg)", "Weight (lb)", "RPE"];
+const PROGRAM_DAY_IDS = new Set(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]);
 
 // Spreadsheets run cells starting with these characters as formulas; a leading
 // apostrophe keeps an exercise name plain text.
@@ -256,7 +257,9 @@ function buildCsv(log, program) {
   const rows = [CSV_HEADER];
   for (const dateKey of Object.keys(log).sort()) {
     for (const [key, entry] of Object.entries(log[dateKey].entries)) {
-      const start = [dateKey, exerciseName(program, key), key, entry.done ? "yes" : "no"];
+      const sessionDay = log[dateKey].dayId;
+      const programDay = PROGRAM_DAY_IDS.has(sessionDay) ? sessionDay : dayIdFor(dateKey);
+      const start = [dateKey, programDay, exerciseName(program, key), key, entry.done ? "yes" : "no"];
       if (entry.setList) {
         entry.setList.forEach((set, index) => {
           const { label } = SET_TYPES.find(({ id }) => id === set.type);
@@ -324,6 +327,7 @@ function parseWorkoutCsv(text, defaultUnit) {
 
   const columns = {
     date: columnOf("date", "start_time"),
+    programDay: columnOf("program day", "session day", "day id"),
     name: columnOf("exercise", "exercise name", "exercise_title"),
     id: columnOf("exercise id"),
     done: columnOf("done"),
@@ -339,7 +343,12 @@ function parseWorkoutCsv(text, defaultUnit) {
   }
 
   const weight = findWeightColumn(headers, defaultUnit);
-  const parsed = { rows: [], skippedRows: 0, assumedUnit: null };
+  const parsed = {
+    rows: [],
+    skippedRows: 0,
+    assumedUnit: null,
+    hasProgramDay: columns.id >= 0 && columns.programDay >= 0
+  };
   for (const cells of rows) {
     const cell = (index) => cells[index] ?? "";
     const number = (index) => parseCsvNumber(cell(index), delimiter);
@@ -359,6 +368,7 @@ function parseWorkoutCsv(text, defaultUnit) {
     const own = columns.id >= 0;
     parsed.rows.push({
       dateKey,
+      programDay: columns.programDay >= 0 ? cell(columns.programDay).trim().toLowerCase() : "",
       name,
       id: cell(columns.id),
       own,
@@ -396,15 +406,34 @@ function buildEntry(rows) {
 // Merges a CSV into the log without touching what is already there: an exercise
 // logged on a day keeps its entry. Unknown exercises become custom ones.
 function importCsv(text, { log, program, unit }) {
-  const { rows, skippedRows, assumedUnit } = parseWorkoutCsv(text, unit);
+  const { rows, skippedRows, assumedUnit, hasProgramDay } = parseWorkoutCsv(text, unit);
   const result = { log: { ...log }, program, imported: 0, kept: 0, created: 0, skippedRows, assumedUnit };
 
   const groups = new Map();
   const resolved = new Map();
+  const programDaysByDate = new Map();
+  for (const row of rows) {
+    if (!row.own) continue;
+    if (!programDaysByDate.has(row.dateKey)) programDaysByDate.set(row.dateKey, { ids: new Set(), invalid: false, rows: 0 });
+    const programDay = programDaysByDate.get(row.dateKey);
+    programDay.rows += 1;
+    if (PROGRAM_DAY_IDS.has(row.programDay)) programDay.ids.add(row.programDay);
+    else programDay.invalid = true;
+  }
+  const invalidNewSessionDates = new Set();
+  if (hasProgramDay) {
+    for (const [dateKey, programDay] of programDaysByDate) {
+      if (!result.log[dateKey] && (programDay.invalid || programDay.ids.size !== 1)) {
+        invalidNewSessionDates.add(dateKey);
+        result.skippedRows += programDay.rows;
+      }
+    }
+  }
   const importedCustomIds = new Set(rows
     .map(({ id }) => id)
     .filter((id) => id.startsWith("custom-") && id.trim() === id && id.length <= 100));
   for (const row of rows) {
+    if (invalidNewSessionDates.has(row.dateKey)) continue;
     const name = row.name.slice(0, LIMITS.name).trim();
     if (row.own && (row.id.trim() !== row.id || row.id.length > 100)) {
       result.skippedRows += 1;
@@ -475,7 +504,16 @@ function importCsv(text, { log, program, unit }) {
   }
 
   for (const { dateKey, key, rows: entryRows } of groups.values()) {
-    const session = result.log[dateKey] || { dayId: dayIdFor(dateKey), entries: {} };
+    const existing = result.log[dateKey];
+    let session = existing;
+    if (!session) {
+      const programDays = programDaysByDate.get(dateKey);
+      if (hasProgramDay) {
+        session = { dayId: [...programDays.ids][0], entries: {} };
+      } else {
+        session = { dayId: dayIdFor(dateKey), entries: {} };
+      }
+    }
     const entry = buildEntry(entryRows);
     if (session.entries[key]) {
       result.kept += 1;

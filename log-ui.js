@@ -183,6 +183,7 @@ function setsFromTotals({ sets, reps, weight }) {
 function bindLogControls(container, { unit, getEntry, applyPatch, createControls }) {
   const cardFor = (element) => element.closest("[data-exercise-key]");
   const setsOf = (card) => getEntry(card).setList || [];
+  const getUnit = () => typeof unit === "function" ? unit() : unit;
 
   function replaceSets(card, setList) {
     if (applyPatch(card, { setList }) === false) return null;
@@ -202,7 +203,7 @@ function bindLogControls(container, { unit, getEntry, applyPatch, createControls
       applyPatch(cardFor(control), { done: control.checked });
       return;
     }
-    const { valid, value } = readNumberInput(control, field, unit);
+    const { valid, value } = readNumberInput(control, field, getUnit());
     if (valid) applyPatch(cardFor(control), { [field]: value });
   });
 
@@ -211,7 +212,7 @@ function bindLogControls(container, { unit, getEntry, applyPatch, createControls
     if (!control) return;
 
     const field = control.dataset.setField;
-    const { valid, value } = field === "type" ? { valid: true, value: control.value } : readNumberInput(control, field, unit);
+    const { valid, value } = field === "type" ? { valid: true, value: control.value } : readNumberInput(control, field, getUnit());
     if (!valid) return;
 
     const card = cardFor(control);
@@ -222,7 +223,7 @@ function bindLogControls(container, { unit, getEntry, applyPatch, createControls
     // someone tabbing from one field to the next.
     const entry = getEntry(card);
     for (const input of card.querySelectorAll(".log-fields [data-log-field]")) {
-      input.value = displayValue(input.dataset.logField, entry[input.dataset.logField], unit);
+      input.value = displayValue(input.dataset.logField, entry[input.dataset.logField], getUnit());
     }
   });
 
@@ -255,7 +256,7 @@ function bindLogControls(container, { unit, getEntry, applyPatch, createControls
     if (!stepper) return;
 
     const field = stepper.dataset.stepField;
-    const spec = logFieldsFor(unit).find((candidate) => candidate.field === field);
+    const spec = logFieldsFor(getUnit()).find((candidate) => candidate.field === field);
     const input = stepper.closest(".log-field").querySelector(".log-input");
     const current = toNumber(input.value);
     const next = Math.min(spec.max, Math.max(spec.min, (current === null ? 0 : current) + Number(stepper.dataset.stepDelta)));

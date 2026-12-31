@@ -351,14 +351,23 @@ function resolveItem(program, item) {
   return { ...exercise, ...item, stats: unchanged && exercise.stats ? exercise.stats : statsText(item) };
 }
 
-// Rough time for an edited day: timed targets take their own minutes, anything
-// else is 45 seconds of work plus the rest interval per round.
-function estimateMinutes(exercises) {
-  const minutes = exercises.reduce((total, { rounds, target, restSeconds }) => {
-    const timed = target.match(/(\d+)\s*min/i);
-    return total + rounds * (timed ? Number(timed[1]) : (WORK_SECONDS_PER_ROUND + restSeconds) / 60);
-  }, 0);
-  return Math.ceil(minutes / 5) * 5;
+function exerciseDuration(exercise) {
+  const timed = exercise.target.match(/(\d+)\s*min/i);
+  return exercise.rounds * (timed ? Number(timed[1]) : (WORK_SECONDS_PER_ROUND + exercise.restSeconds) / 60);
+}
+
+function calibratedEstimateMinutes(day, originalItems, exercises) {
+  const originalRaw = originalItems.reduce((total, exercise) => total + exerciseDuration(exercise), 0);
+  const originalIds = new Set(originalItems.map(({ id }) => id));
+  const scaled = exercises
+    .filter(({ id }) => originalIds.has(id))
+    .reduce((total, exercise) => total + exerciseDuration(exercise), 0)
+    * (day.estimatedMinutes / originalRaw);
+  const addedRaw = exercises
+    .filter(({ id }) => !originalIds.has(id))
+    .reduce((total, exercise) => total + exerciseDuration(exercise), 0);
+  const minutes = scaled + addedRaw;
+  return Math.max(0, Math.ceil((minutes - 1e-9) / 5) * 5);
 }
 
 // The plan as the pages render it. Untouched days are the original objects.
@@ -366,7 +375,12 @@ function resolveDays(program) {
   return WORKOUT_DATA.map((day) => {
     if (!program.days[day.id]) return day;
     const exercises = program.days[day.id].map((item) => resolveItem(program, item));
-    return { ...day, exercises, estimatedMinutes: estimateMinutes(exercises) };
+    const originalItems = day.exercises.map((exercise) => resolveItem(program, sanitizeItem({}, exercise)));
+    return {
+      ...day,
+      exercises,
+      estimatedMinutes: calibratedEstimateMinutes(day, originalItems, exercises)
+    };
   });
 }
 

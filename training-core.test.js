@@ -1,6 +1,7 @@
 "use strict";
 
 const Training = require("./training-core.js");
+const WorkoutLog = require("./workout-log.js");
 
 const entry = (fields) => ({ done: true, sets: null, reps: null, weight: null, ...fields });
 const set = (type, reps, weight, rpe = null) => ({ type, reps, weight, rpe });
@@ -59,6 +60,23 @@ describe("training-core.js", () => {
       expect(suggest([entry({ sets: 3, reps: 12, weight: 20 })])).toContain("try 22.5 kg (+2.5)");
       expect(suggest([entry({ sets: 3, reps: 12, weight: 20.412 })], { unit: "lb" })).toContain("try 50 lb (+5)");
       expect(suggest([entry({ sets: 3, reps: 12 })])).toContain("add a little load");
+    });
+
+    test("load increments snap to accepted 0.5-unit grids and respect max limits", () => {
+      expect(suggest([entry({ sets: 3, reps: 12, weight: 20.412 })], { unit: "kg" })).toContain("try 23 kg");
+      expect(suggest([entry({ sets: 3, reps: 12, weight: 20 })], { unit: "lb" })).toContain("try 49 lb (+4.9)");
+      expect(WorkoutLog.validateLogValue("weight", "23", "kg").valid).toBe(true);
+      expect(WorkoutLog.validateLogValue("weight", "49", "lb").valid).toBe(true);
+      expect(WorkoutLog.validateLogValue("weight", "50", "lb").valid).toBe(true);
+
+      expect(suggest([entry({ sets: 3, reps: 12, weight: 998 })], { unit: "kg" }))
+        .toContain("no higher load fits this unit");
+      expect(suggest([entry({ sets: 3, reps: 12, weight: 999 })], { unit: "kg" }))
+        .toContain("no higher load fits this unit");
+      expect(suggest([entry({ sets: 3, reps: 12, weight: 997.903 })], { unit: "lb" }))
+        .toContain("no higher load fits this unit");
+      expect(suggest([entry({ sets: 3, reps: 12, weight: 997.903 })], { unit: "lb" }))
+        .toContain("stay at 2200 lb");
     });
 
     test("anything in between keeps the weight", () => {

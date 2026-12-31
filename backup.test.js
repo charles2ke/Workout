@@ -275,12 +275,74 @@ describe("CSV", () => {
       } }
     };
     const csv = buildCsv(log, program);
-    expect(csv.startsWith("\uFEFFDate,Exercise,")).toBe(true);
+    expect(csv.startsWith("\uFEFFDate,Program Day,Exercise,")).toBe(true);
     expect(csv).toContain('"\'=Row, ""wide"""');
-    expect(csv).toContain("2026-09-01,Goblet Squats,goblet-squats,yes,,,3,8,20.412,45,\r\n");
+    expect(csv).toContain("2026-09-01,tue,Goblet Squats,goblet-squats,yes,,,3,8,20.412,45,\r\n");
     const result = importInto(csv, { program });
     expect(result.log).toEqual(log);
     expect(result).toMatchObject({ imported: 2, kept: 0, created: 0, skippedRows: 0, assumedUnit: null });
+  });
+
+  test("own-format CSV preserves a program day and legacy CSVs use the weekday", () => {
+    const own = "Date,Program Day,Exercise,Exercise ID,Done,Set,Set Type,Sets,Reps,Weight (kg),Weight (lb),RPE\n2026-09-01,mon,Plank,plank,yes,1,Working,,5,,,\n";
+    expect(importInto(own).log["2026-09-01"].dayId).toBe("mon");
+
+    const legacy = "Date,Exercise,Exercise ID,Done,Set,Set Type,Sets,Reps,Weight (kg),Weight (lb),RPE\n2026-09-01,Plank,plank,yes,1,Working,,5,,,\n";
+    expect(importInto(legacy).log["2026-09-01"].dayId).toBe("tue");
+  });
+
+  test("own export round-trips a selected Monday session logged on Tuesday", () => {
+    const program = { days: {}, customExercises: [] };
+    const log = {
+      "2026-09-01": {
+        dayId: "mon",
+        entries: {
+          plank: { done: true, sets: 3, reps: 8, weight: null }
+        }
+      }
+    };
+    const result = importInto(buildCsv(log, program), { log: {}, program });
+    expect(result.log).toEqual(log);
+  });
+
+  test("own export falls back to the calendar weekday for missing or invalid session days", () => {
+    const program = { days: {}, customExercises: [] };
+    for (const dayId of [undefined, "not-a-program-day"]) {
+      const log = {
+        "2026-09-01": {
+          ...(dayId === undefined ? {} : { dayId }),
+          entries: {
+            plank: { done: true, sets: 3, reps: 8, weight: null }
+          }
+        }
+      };
+      const csv = buildCsv(log, program);
+      expect(csv).toContain("2026-09-01,tue,Plank,plank,yes");
+    }
+  });
+
+  test("malformed or conflicting own-format program days are skipped; existing sessions win", () => {
+    const malformed = "Date,Program Day,Exercise,Exercise ID,Done,Set,Set Type,Sets,Reps,Weight (kg),Weight (lb),RPE\n2026-09-01,bogus,New Exercise,custom-new-exercise,yes,1,Working,,5,,,";
+    expect(importInto(malformed)).toMatchObject({ imported: 0, created: 0, skippedRows: 1 });
+
+    const conflicting = [
+      "Date,Program Day,Exercise,Exercise ID,Done,Set,Set Type,Sets,Reps,Weight (kg),Weight (lb),RPE",
+      "2026-09-01,mon,New Exercise,custom-new-exercise,yes,1,Working,,5,,,",
+      "2026-09-01,tue,New Exercise,custom-new-exercise,yes,2,Working,,6,,,"
+    ].join("\n");
+    const conflictResult = importInto(conflicting);
+    expect(conflictResult).toMatchObject({ imported: 0, created: 0, skippedRows: 2 });
+    expect(conflictResult.program.customExercises).toEqual([]);
+
+    const existing = {
+      "2026-09-01": { dayId: "mon", entries: { plank: { done: true, sets: 1, reps: 99, weight: null } } }
+    };
+    const result = importInto(
+      "Date,Program Day,Exercise,Exercise ID,Done,Set,Set Type,Sets,Reps,Weight (kg),Weight (lb),RPE\n2026-09-01,mon,Plank,plank,yes,1,Working,,5,,,\n2026-09-01,tue,Plank,plank,yes,2,Working,,6,,,",
+      { log: existing }
+    );
+    expect(result.log["2026-09-01"].dayId).toBe("mon");
+    expect(result.log["2026-09-01"].entries.plank.reps).toBe(99);
   });
 
   test("existing entries win and the original log is untouched", () => {
@@ -458,6 +520,20 @@ describe("CSV", () => {
     expect(result.log["2026-09-01"].entries["custom-new"]).toBeDefined();
     expect(result.log["2026-09-01"].entries["custom-other-name"]).toBeDefined();
   });
+
+  test("does not equate a retired ID with an active exercise of the same name", () => {
+    const program = {
+      days: {},
+      customExercises: [{ id: "custom-existing", name: "Same Name", equipment: "other" }],
+      retiredCustomExerciseIds: ["custom-retired"]
+    };
+    const csv = "Date,Exercise,Exercise ID,Done,Set,Set Type,Sets,Reps,Weight (kg),Weight (lb),RPE\n2026-09-01,Same Name,custom-retired,yes,1,Working,,6,,,";
+    const result = importInto(csv, { program });
+    const imported = Object.keys(result.log["2026-09-01"].entries);
+    expect(imported).toEqual(["custom-same-name"]);
+    expect(imported).not.toContain("custom-existing");
+  });
+
 
   test("re-importing keeps remapped foreign identities and distinct same-name exercises", () => {
     const program = { days: {}, customExercises: [{ id: "custom-a", name: "Other" }] };

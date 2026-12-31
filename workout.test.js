@@ -1505,13 +1505,125 @@ describe("workout.js", () => {
     });
 
     test("a program that cannot be saved is reported", () => {
+      const originalNames = cardNames();
+      const originalProgram = stored("program");
       const setItem = Storage.prototype.setItem;
       jest.spyOn(Storage.prototype, "setItem").mockImplementation(function (key, value) {
         if (key === "program") throw new Error("quota");
         return setItem.call(this, key, value);
       });
       find("[data-action=remove]").click();
+
       expect(editorStatus()).toContain("Could not save");
+      expect(cardNames()).toEqual(originalNames);
+      expect(stored("program")).toEqual(originalProgram);
+      expect(find("[data-action=remove]")).not.toBeNull();
+
+      const customForm = find("[data-custom-form]");
+      customForm.elements.namedItem("name").value = "Ring Rows";
+      customForm.querySelector("[type=submit]").click();
+      expect(customForm.elements.namedItem("name").value).toBe("Ring Rows");
+      expect(cardNames()).toEqual(originalNames);
+    });
+
+    test("a failed field edit rolls back before a later unrelated edit is saved", () => {
+      const setItem = Storage.prototype.setItem;
+      let rejectNextProgramSave = true;
+      jest.spyOn(Storage.prototype, "setItem").mockImplementation(function (key, value) {
+        if (key === "program" && rejectNextProgramSave) {
+          rejectNextProgramSave = false;
+          throw new Error("quota");
+        }
+        return setItem.call(this, key, value);
+      });
+
+      const rounds = find("[data-item-field=rounds]");
+      change(rounds, "5");
+      expect(editorStatus()).toContain("Could not save");
+      expect(rounds.value).toBe("3");
+      expect(card().querySelector(".exercise-stats").textContent).toContain("3 Sets");
+
+      change(find("[data-item-field=target]"), "6–8 Reps");
+
+      expect(editorStatus()).toBe("Saved.");
+      expect(stored("program").days.mon[0]).toMatchObject({ rounds: 3, target: "6–8 Reps" });
+      expect(rounds.value).toBe("3");
+      expect(card().querySelector(".exercise-stats").textContent).toContain("3 Sets • 6–8 Reps");
+    });
+
+    test("program edits preserve a running rest timer and unaffected card state", () => {
+      jest.useFakeTimers();
+      resetAndLoad();
+      document.querySelector('.tab-btn[data-day="mon"]').click();
+
+      const cards = [...document.querySelectorAll(".day-section.active .exercise-card")];
+      const runningCard = cards[0];
+      const unaffectedCard = cards[1];
+      const restPanel = runningCard.querySelector(".exercise-rest");
+      const draftSets = unaffectedCard.querySelector("[data-log-field=sets]");
+      draftSets.value = "4";
+
+      runningCard.querySelector("[data-rest-start]").click();
+      jest.advanceTimersByTime(2000);
+      expect(restPanel.querySelector(".rest-display").textContent).toBe("01:28");
+
+      change(find("[data-item-field=rounds]"), "1");
+      change(find("[data-item-field=restSeconds]"), "120");
+
+      const updatedCards = [...document.querySelectorAll(".day-section.active .exercise-card")];
+      expect(updatedCards[0].querySelector(".exercise-rest")).toBe(restPanel);
+      expect(restPanel.classList.contains("resting")).toBe(true);
+      expect(restPanel.querySelector(".rest-display").textContent).toBe("01:28");
+      expect(updatedCards[1]).toBe(unaffectedCard);
+      expect(updatedCards[1].querySelector("[data-log-field=sets]").value).toBe("4");
+
+      jest.advanceTimersByTime(88_000);
+      expect(restPanel.querySelector(".rest-display").textContent).toBe("00:00");
+      expect(restPanel.querySelector(".rest-status").textContent).toBe(
+        "All 1 round(s) complete — no rest needed."
+      );
+      expect(restPanel.querySelector("[data-rest-start]").disabled).toBe(true);
+    });
+
+    test("lowering rounds to a completed idle timer updates its status", () => {
+      jest.useFakeTimers();
+      resetAndLoad();
+      document.querySelector('.tab-btn[data-day="mon"]').click();
+
+      const cardBeforeEdit = document.querySelector(".day-section.active .exercise-card");
+      const restPanel = cardBeforeEdit.querySelector(".exercise-rest");
+      cardBeforeEdit.querySelector("[data-rest-start]").click();
+      jest.advanceTimersByTime(90_000);
+      expect(restPanel.querySelector(".rest-status").textContent).toBe(
+        "Rest complete — start round 2 of 3."
+      );
+
+      change(find("[data-item-field=rounds]"), "1");
+
+      const updatedRestPanel = document.querySelector(".day-section.active .exercise-rest");
+      expect(updatedRestPanel).toBe(restPanel);
+      expect(updatedRestPanel.querySelector(".rest-display").textContent).toBe("00:00");
+      expect(updatedRestPanel.querySelector(".rest-status").textContent).toBe(
+        "All 1 round(s) complete — no rest needed."
+      );
+      expect(updatedRestPanel.querySelector("[data-rest-start]").disabled).toBe(true);
+    });
+
+    test("removing an exercise stops its active rest timer", () => {
+      jest.useFakeTimers();
+      const removedCard = card();
+      const restPanel = removedCard.querySelector(".exercise-rest");
+      removedCard.querySelector("[data-rest-start]").click();
+      jest.advanceTimersByTime(1000);
+      const remaining = restPanel.querySelector(".rest-display").textContent;
+
+      find("[data-action=remove]").click();
+
+      expect(removedCard.isConnected).toBe(false);
+      expect(restPanel.classList.contains("resting")).toBe(false);
+      expect(restPanel.querySelector("[data-rest-skip]").disabled).toBe(true);
+      jest.advanceTimersByTime(100_000);
+      expect(restPanel.querySelector(".rest-display").textContent).toBe(remaining);
     });
 
     test("sets are logged one by one and totals follow", () => {

@@ -40,12 +40,13 @@ const bodyWeight = byId("body-weight");
 const bodyFat = byId("body-fat");
 const bodyStatus = byId("body-status");
 
-const unit = loadUnit();
-const program = Program.loadProgram();
+let unit = loadUnit();
+let program = Program.loadProgram();
 let log = loadLog();
 let measurements = Training.loadMeasurements();
 let selectedDate = getLocalDateKey();
 let visibleMonth = selectedDate.slice(0, 7);
+const addSessionButton = byId("add-session-exercise");
 
 const exerciseName = (key) => Program.exerciseName(program, key);
 
@@ -236,9 +237,11 @@ function createSessionCard(key) {
 // recorded for them.
 function renderSessionPicker() {
   const shown = [...sessionCards.children].map((card) => card.dataset.exerciseKey);
-  fillSelect(sessionExercise, Program.libraryFor(program)
+  const options = Program.libraryFor(program)
     .filter(({ id }) => !shown.includes(id))
-    .map(({ id, name }) => ({ value: id, text: name })));
+    .map(({ id, name }) => ({ value: id, text: name }));
+  fillSelect(sessionExercise, options);
+  addSessionButton.disabled = options.length === 0;
   deleteSessionButton.disabled = !log[selectedDate];
 }
 
@@ -274,7 +277,7 @@ function patchSession(key, patch) {
 }
 
 bindLogControls(sessionCards, {
-  unit,
+  unit: () => unit,
   getEntry: ({ dataset }) => getEntry(log, selectedDate, dataset.exerciseKey),
   applyPatch: ({ dataset }, patch) => patchSession(dataset.exerciseKey, patch),
   createControls: createSessionControls
@@ -294,6 +297,7 @@ sessionCards.addEventListener("click", (event) => {
 });
 
 byId("add-session-exercise").addEventListener("click", () => {
+  if (!sessionExercise.value) return;
   const card = createSessionCard(sessionExercise.value);
   sessionCards.append(card);
   renderSessionPicker();
@@ -407,11 +411,24 @@ function applyHash() {
   byId("session-editor").scrollIntoView();
 }
 
+function applyUnit(previousUnit = unit) {
+  if (bodyWeight.value !== "" && previousUnit !== unit) {
+    bodyWeight.value = String(toDisplayWeight(toKilograms(Number(bodyWeight.value), previousUnit), unit));
+  }
+  for (const label of document.querySelectorAll("[data-unit]")) label.textContent = unit;
+  bodyWeight.min = String(toDisplayWeight(1, unit));
+  bodyWeight.max = String(toDisplayWeight(500, unit));
+}
+
 // Another tab logged something: pick it up so edits here do not undo it.
 window.addEventListener("storage", (event) => {
   if (event.key === null) {
+    const previousUnit = unit;
     log = loadLog();
     measurements = Training.loadMeasurements();
+    program = Program.loadProgram();
+    unit = loadUnit();
+    applyUnit(previousUnit);
     renderAll();
     return;
   }
@@ -421,14 +438,20 @@ window.addEventListener("storage", (event) => {
   } else if (event.key === Training.MEASUREMENTS_KEY) {
     measurements = Training.loadMeasurements();
     renderMeasurements();
+  } else if (event.key === Program.PROGRAM_KEY) {
+    program = Program.loadProgram();
+    renderAll();
+  } else if (event.key === Common.UNIT_KEY) {
+    const previousUnit = unit;
+    unit = loadUnit();
+    applyUnit(previousUnit);
+    renderAll();
   }
 });
 window.addEventListener("hashchange", applyHash);
 Common.reloadIfOutdated([WORKOUT_LOG_KEY, Program.PROGRAM_KEY, Common.UNIT_KEY, Training.MEASUREMENTS_KEY]);
 
-for (const label of document.querySelectorAll("[data-unit]")) label.textContent = unit;
-bodyWeight.min = String(toDisplayWeight(1, unit));
-bodyWeight.max = String(toDisplayWeight(500, unit));
+applyUnit();
 bodyDate.value = selectedDate;
 bodyDate.max = selectedDate;
 renderAll();

@@ -305,9 +305,21 @@ describe("progress.js", () => {
   });
 
   test("a storage clear event reloads both the log and measurements", () => {
+    const custom = {
+      id: "custom-cleared",
+      name: "Cleared Cross Tab Lift",
+      muscle: "chest",
+      equipment: "other",
+      target: "8 Reps",
+      rounds: 3,
+      restSeconds: 90,
+      custom: true
+    };
     load({
       workoutLog: { [today]: session(squat(50)) },
-      bodyMeasurements: { [today]: { weight: 80, bodyFat: 25 } }
+      bodyMeasurements: { [today]: { weight: 80, bodyFat: 25 } },
+      units: "lb",
+      program: { days: {}, customExercises: [custom], retiredCustomExerciseIds: [] }
     });
     localStorage.clear();
     fire(window, "storage", { key: null });
@@ -315,6 +327,10 @@ describe("progress.js", () => {
     expect(document.querySelectorAll(".session-card")).toHaveLength(0);
     expect(byId("body-list").children).toHaveLength(0);
     expect(byId("weight-chart").children).toHaveLength(0);
+    expect([...byId("session-exercise").options].map(({ text }) => text)).not.toContain("Cleared Cross Tab Lift");
+    expect(document.querySelector("[data-unit]").textContent).toBe("kg");
+    expect(byId("body-weight").min).toBe("1");
+    expect(byId("body-weight").max).toBe("500");
   });
 
   test("reminders are offered as a calendar file and need a time", async () => {
@@ -339,5 +355,65 @@ describe("progress.js", () => {
     fire(window, "storage", { key: "workoutLog" });
     expect(byId("chart-panel").hidden).toBe(false);
     expect(document.querySelectorAll(".session-card")).toHaveLength(1);
+  });
+
+  test("keeps the empty session exercise picker unavailable", () => {
+    const Program = require("./program.js");
+    const entries = Object.fromEntries(Program.libraryFor(Program.loadProgram()).map(({ id }) => [id, { done: true, sets: 1, reps: 1, weight: null }]));
+    load({ workoutLog: { [today]: session(entries) } });
+    expect([...byId("session-exercise").options]).toHaveLength(0);
+    expect(byId("add-session-exercise").disabled).toBe(true);
+    byId("add-session-exercise").click();
+    fire(byId("add-session-exercise"), "click");
+    expect(document.querySelectorAll(".session-card")).toHaveLength(Object.keys(entries).length);
+    expect(stored("workoutLog")[today].entries[""]).toBeUndefined();
+  });
+
+  test("picks up program and unit changes from another tab", () => {
+    load({ workoutLog: { [today]: session(squat(50)) } });
+    byId("body-weight").value = "200";
+    localStorage.setItem("units", JSON.stringify("lb"));
+    fire(window, "storage", { key: "units" });
+    expect(document.querySelector("#session-cards [data-log-field=weight]").value).toBe("110.2");
+    expect(document.querySelector("[data-unit]").textContent).toBe("lb");
+    expect(byId("body-weight").min).toBe("2.2");
+    expect(byId("body-weight").max).toBe("1102.3");
+    expect(byId("body-weight").value).toBe("440.9");
+
+    const increase = document.querySelector("#session-cards [data-step-field=reps][data-step-delta='1']");
+    increase.click();
+    expect(document.querySelector("#session-cards [data-log-field=reps]").value).toBe("11");
+    expect(stored("workoutLog")[today].entries["goblet-squats"].reps).toBe(11);
+
+    const custom = {
+      id: "custom-test",
+      name: "Cross Tab Lift",
+      muscle: "chest",
+      equipment: "other",
+      target: "8 Reps",
+      rounds: 3,
+      restSeconds: 90,
+      custom: true
+    };
+    localStorage.setItem("program", JSON.stringify({ days: {}, customExercises: [custom], retiredCustomExerciseIds: [] }));
+    fire(window, "storage", { key: "program" });
+    expect([...byId("session-exercise").options].map(({ text }) => text)).toContain("Cross Tab Lift");
+  });
+
+  test("derived set totals and set inputs use a cross-tab unit change", () => {
+    const setList = [{ type: "working", reps: 8, weight: 50, rpe: null }];
+    load({ workoutLog: { [today]: session({ "goblet-squats": { done: true, setList } }) } });
+
+    localStorage.setItem("units", JSON.stringify("lb"));
+    fire(window, "storage", { key: "units" });
+    expect(document.querySelector("#session-cards [data-set-field=weight]").value).toBe("110.2");
+
+    setValue(document.querySelector("#session-cards [data-set-field=weight]"), "120");
+    expect(document.querySelector("#session-cards [data-log-field=weight]").value).toBe("120");
+    expect(stored("workoutLog")[today].entries["goblet-squats"].setList[0].weight).toBeCloseTo(54.431);
+
+    setValue(document.querySelector("#session-cards [data-set-field=weight]"), "2200");
+    expect(document.querySelector("#session-cards [data-log-field=weight]").value).toBe("2200");
+    expect(stored("workoutLog")[today].entries["goblet-squats"].setList[0].weight).toBeCloseTo(997.903);
   });
 });
