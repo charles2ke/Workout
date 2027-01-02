@@ -400,7 +400,7 @@
   #video-dialog,
   .exercise-log,
   .exercise-rest,
-  .history-panel {
+  .container > .history-panel {
     display: none !important;
   }
 
@@ -585,7 +585,7 @@
   gap: 8px;
 }
 
-.history-head h2 {
+.history-panel h2 {
   font-size: 1.05rem;
   color: var(--accent);
 }
@@ -619,4 +619,190 @@
   background-color: var(--card-bg);
   color: var(--text-muted);
   border-color: var(--border-color);
+}
+
+.log-next {
+  font-size: 0.8rem;
+  color: var(--accent);
+}
+
+.exercise-group {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.log-select,
+.editor-text,
+.backup-text {
+  min-height: 36px;
+  max-width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  padding: 4px 6px;
+  background: var(--bg-color);
+  color: var(--text-main);
+  font: inherit;
+  font-size: 0.88rem;
+}
+
+.log-input.wide { width: auto; }
+
+.log-input:disabled,
+.stepper-btn:disabled,
+.log-select:disabled,
+.button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.log-sets summary,
+.history-panel summary,
+.control-card summary {
+  padding: 6px 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.log-set-list { padding-left: 1.4em; }
+
+.log-set {
+  padding: 6px 0;
+  color: var(--text-muted);
+}
+
+.log-set > * {
+  margin: 2px 4px;
+  vertical-align: middle;
+}
+
+/* ===== Calculator, program editor and progress page ===== */
+.warmup-list {
+  margin: 8px 0 0 1.2em;
+  font-size: 0.88rem;
+  color: var(--text-muted);
+}
+
+.editor-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.editor-list { list-style: none; }
+
+.editor-item,
+.session-card {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.log-field { max-width: 100%; }
+
+.log-field > .log-select { min-width: 0; }
+
+.button.danger {
+  background: transparent;
+  color: var(--danger);
+  border: 1px solid var(--danger);
+}
+
+.program-editor h3,
+.history-panel h3 {
+  margin-top: 10px;
+  font-size: 0.95rem;
+}
+
+.hint {
+  margin-top: 6px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.backup-text { width: 100%; }
+
+.file-button { cursor: pointer; }
+
+.file-button:focus-within {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.chart svg {
+  display: block;
+  width: 100%;
+  max-width: 600px;
+  height: auto;
+}
+
+.chart-grid { stroke: var(--border-color); }
+
+.chart-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+
+.chart-dot { fill: var(--accent); }
+
+.chart-label {
+  fill: var(--text-muted);
+  font-size: 11px;
+}
+
+/* The chart scales down with the screen; its labels must not. */
+@media (max-width: 640px) {
+  .chart-label { font-size: 17px; }
+}
+
+.chart-table {
+  font-size: 0.85rem;
+  text-align: left;
+}
+
+.chart-table th,
+.chart-table td { padding: 4px 16px 4px 0; }
+
+.calendar {
+  width: 100%;
+  max-width: 480px;
+  margin-top: 10px;
+  table-layout: fixed;
+  text-align: center;
+  font-size: 0.85rem;
+}
+
+.calendar-day {
+  width: 100%;
+  min-height: 40px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-main);
+  cursor: pointer;
+}
+
+.calendar-day.logged {
+  border-color: var(--success);
+  color: var(--success);
+  font-weight: 700;
+}
+
+.calendar-day[aria-pressed="true"] { background: var(--border-color); }
+
+.calendar-day:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.calendar-day:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+#program-editor details {
+  margin-bottom: 16px;
 }

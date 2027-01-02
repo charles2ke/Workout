@@ -51,12 +51,30 @@ function setupEnv({ restSecondsValue } = {}) {
   });
 }
 
+let windowListeners = [];
+
 function loadModule() {
-  return require("./workout.js");
+  const add = window.addEventListener.bind(window);
+  const spy = jest.spyOn(window, "addEventListener").mockImplementation((type, listener, options) => {
+    windowListeners.push([type, listener, options]);
+    add(type, listener, options);
+  });
+  try {
+    return require("./workout.js");
+  } finally {
+    spy.mockRestore();
+  }
 }
 
 function resetAndLoad({ restSecondsValue, storageData } = {}) {
+  for (const [type, listener, options] of windowListeners) {
+    window.removeEventListener(type, listener, options);
+  }
+  windowListeners = [];
   jest.resetModules();
+  // Some tests mutate the plan, so every load needs a fresh copy of it.
+  delete window.WorkoutProgram;
+  delete window.ProgramEditor;
   localStorage.clear();
   if (storageData) {
     Object.entries(storageData).forEach(([k, v]) =>
@@ -1281,6 +1299,56 @@ describe("workout.js", () => {
       expect(control(card, "weight").value).toBe("30");
     });
 
+    test("logging a repeated exercise refreshes its controls in every day panel", () => {
+      const api = resetAndLoad();
+      const [monday, tuesday] = api._test.WORKOUT_DATA;
+      const exercise = monday.exercises[0];
+      api._test.renderDays([
+        { ...monday, exercises: [exercise] },
+        { ...tuesday, exercises: [exercise] }
+      ]);
+      api._test.activateDay(monday.id);
+      const cards = [...document.querySelectorAll(`[data-exercise-key="${exercise.id}"]`)];
+      expect(cards).toHaveLength(2);
+
+      const sourceInput = control(cards[0], "sets");
+      sourceInput.focus();
+      sourceInput.value = "4";
+      dispatchChange(sourceInput);
+
+      expect(control(cards[1], "sets").value).toBe("4");
+      expect(document.activeElement).toBe(sourceInput);
+    });
+
+    test("a failed log save restores controls and reports the error without throwing", () => {
+      resetAndLoad();
+      const input = control(firstCard(), "sets");
+      input.focus();
+      input.value = "4";
+      jest.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new Error("quota"); });
+
+      expect(() => dispatchChange(input)).not.toThrow();
+
+      expect(control(firstCard(), "sets").value).toBe("");
+      expect(document.activeElement).toBe(control(firstCard(), "sets"));
+      expect(document.getElementById("streak-display").textContent).toBe("Could not save workout log.");
+    });
+
+    test("a failed set-row save cancels the add and keeps the saved totals", () => {
+      resetAndLoad();
+      const sets = control(firstCard(), "sets");
+      sets.value = "2";
+      dispatchChange(sets);
+      const addSet = firstCard().querySelector("[data-add-set]");
+      jest.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new Error("quota"); });
+
+      expect(() => addSet.click()).not.toThrow();
+
+      expect(firstCard().querySelectorAll(".log-set")).toHaveLength(0);
+      expect(control(firstCard(), "sets").value).toBe("2");
+      expect(document.getElementById("streak-display").textContent).toBe("Could not save workout log.");
+    });
+
     test("Clear today's log wipes the session and re-renders the cards", () => {
       resetAndLoad();
       const card = firstCard();
@@ -1305,6 +1373,656 @@ describe("workout.js", () => {
         storageData: { workoutLog: { [todayKey()]: { dayId: "xxx", entries: { squat: { done: true } } } } }
       });
       expect(document.getElementById("history-list").firstElementChild.textContent).toContain("Workout");
+    });
+  });
+
+  describe("program editor, sets, units and calculator", () => {
+    const byId = (id) => document.getElementById(id);
+    const editor = () => byId("program-editor");
+    const find = (selector) => editor().querySelector(selector);
+    const cardNames = () => [...document.querySelectorAll(".day-section.active .exercise-title")].map(({ textContent }) => textContent);
+    const card = () => document.querySelector(".day-section.active .exercise-card");
+    const stored = (key) => JSON.parse(localStorage.getItem(key));
+    const entry = () => Object.values(stored("workoutLog"))[0].entries[card().dataset.exerciseKey];
+    const change = (element, value) => {
+      element.value = value;
+      dispatchChange(element);
+    };
+    const type = (id, value) => {
+      byId(id).value = value;
+      byId(id).dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const editorStatus = () => find("[role=status]").textContent;
+
+    beforeEach(() => {
+      window.confirm = jest.fn(() => true);
+      resetAndLoad();
+      document.querySelector('.tab-btn[data-day="mon"]').click();
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    test("the editor follows the selected day", () => {
+      expect(find("h3").textContent).toBe(document.querySelector(".day-section.active .day-title").textContent);
+      document.querySelector('.tab-btn[data-day="tue"]').click();
+      expect(find("h3").textContent).toBe(document.querySelector(".day-section.active .day-title").textContent);
+    });
+
+    test("a program changed in another tab refreshes the plan and editor", () => {
+      const Program = require("./program.js");
+      const program = Program.loadProgram();
+      program.days.mon = [{ id: "bench-press-push-ups", rounds: 7, target: "10–12 Reps", restSeconds: 60 }];
+      localStorage.setItem(Program.PROGRAM_KEY, JSON.stringify(program));
+      window.dispatchEvent(Object.assign(new Event("storage"), { key: Program.PROGRAM_KEY }));
+
+      expect(cardNames()).toEqual(["Bench Press / Push-ups"]);
+      expect(card().querySelector(".exercise-stats").textContent).toContain("7 Sets");
+      expect(find("[data-item-field=rounds]").value).toBe("7");
+    });
+
+    test("clearing storage in another tab reloads both the log and program", () => {
+      const originalNames = cardNames();
+      const originalRounds = find("[data-item-field=rounds]").value;
+      change(find("[data-item-field=rounds]"), "7");
+      change(card().querySelector("[data-log-field=sets]"), "4");
+      find("[data-action=remove]").click();
+      expect(cardNames()).not.toEqual(originalNames);
+      expect(byId("history-list").children).toHaveLength(1);
+
+      localStorage.clear();
+      window.dispatchEvent(Object.assign(new Event("storage"), { key: null }));
+
+      expect(cardNames()).toEqual(originalNames);
+      expect(find("[data-item-field=rounds]").value).toBe(originalRounds);
+      expect(card().querySelector("[data-log-field=sets]").value).toBe("");
+      expect(byId("history-list").children).toHaveLength(0);
+
+      change(card().querySelector("[data-log-field=reps]"), "8");
+      expect(stored("workoutLog")[getLocalDateKey()].entries[card().dataset.exerciseKey].sets).toBeNull();
+      change(find("[data-item-field=target]"), "6–8 Reps");
+      expect(stored("program").days.mon).toHaveLength(originalNames.length);
+    });
+
+    test("swapping, moving, removing and adding update the cards and are saved", () => {
+      const [first, second] = cardNames();
+      change(find("[data-swap-choice]"), "dumbbell-bench-press");
+      find("[data-action=swap]").click();
+      expect(cardNames()).toEqual(["Dumbbell Bench Press", second]);
+      expect(document.activeElement).toBe(find("h3"));
+      find("[data-action=down]").click();
+      expect(cardNames()).toEqual([second, "Dumbbell Bench Press"]);
+      editor().querySelectorAll("[data-action=up]")[1].click();
+      find("[data-action=remove]").click();
+      expect(cardNames()).toEqual([second]);
+      change(find("[data-add-choice]"), "plank");
+      find("[data-add-exercise]").click();
+      expect(cardNames()).toEqual([second, "Plank"]);
+      expect(stored("program").days.mon).toHaveLength(2);
+
+      window.confirm.mockReturnValueOnce(false);
+      find("[data-restore-program]").click();
+      expect(cardNames()).toEqual([second, "Plank"]);
+      find("[data-restore-program]").click();
+      expect(cardNames()).toEqual([first, second]);
+      expect(editorStatus()).toBe("Original program restored.");
+    });
+
+    test("the equipment filter narrows the choices, down to none", () => {
+      change(find("[data-editor-equipment]"), "kettlebell");
+      expect([...find("[data-add-choice]").options].every(({ text }) => text.includes("(kettlebell)"))).toBe(true);
+      // Use up everything that matches.
+      while (!find("[data-add-exercise]").disabled) find("[data-add-exercise]").click();
+      expect(find("[data-action=swap]").disabled).toBe(true);
+    });
+
+    test("sets, target and grouping are adjusted in place", () => {
+      change(find("[data-item-field=rounds]"), "5");
+      expect(card().textContent).toContain("5 Sets");
+      change(find("[data-item-field=rounds]"), "0");
+      expect(find("[data-item-field=rounds]").value).toBe("3");
+      editor().querySelectorAll("[data-item-field=group]").forEach((select) => change(select, "A"));
+      expect(card().querySelector(".exercise-group").textContent).toContain("Superset A");
+      expect(editorStatus()).toBe("Saved.");
+      // Not one of the per-exercise fields.
+      dispatchChange(find(".editor-list"));
+    });
+
+    test("custom exercises can be created and deleted", () => {
+      const form = find("[data-custom-form]");
+      const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      submit();
+      expect(editorStatus()).toContain("name");
+      form.elements.namedItem("name").value = "Ring Rows";
+      form.querySelector("[type=submit]").click();
+      expect(cardNames()).toContain("Ring Rows");
+      expect(form.elements.namedItem("name").value).toBe("");
+
+      window.confirm.mockReturnValueOnce(false);
+      find("[data-delete-custom]").click();
+      expect(cardNames()).toContain("Ring Rows");
+      find("[data-delete-custom]").click();
+      expect(cardNames()).not.toContain("Ring Rows");
+      find("h3").click();
+    });
+
+    test("a program that cannot be saved is reported", () => {
+      const originalNames = cardNames();
+      const originalProgram = stored("program");
+      const setItem = Storage.prototype.setItem;
+      jest.spyOn(Storage.prototype, "setItem").mockImplementation(function (key, value) {
+        if (key === "program") throw new Error("quota");
+        return setItem.call(this, key, value);
+      });
+      find("[data-action=remove]").click();
+
+      expect(editorStatus()).toContain("Could not save");
+      expect(cardNames()).toEqual(originalNames);
+      expect(stored("program")).toEqual(originalProgram);
+      expect(find("[data-action=remove]")).not.toBeNull();
+
+      const customForm = find("[data-custom-form]");
+      customForm.elements.namedItem("name").value = "Ring Rows";
+      customForm.querySelector("[type=submit]").click();
+      expect(customForm.elements.namedItem("name").value).toBe("Ring Rows");
+      expect(cardNames()).toEqual(originalNames);
+    });
+
+    test("a failed field edit rolls back before a later unrelated edit is saved", () => {
+      const setItem = Storage.prototype.setItem;
+      let rejectNextProgramSave = true;
+      jest.spyOn(Storage.prototype, "setItem").mockImplementation(function (key, value) {
+        if (key === "program" && rejectNextProgramSave) {
+          rejectNextProgramSave = false;
+          throw new Error("quota");
+        }
+        return setItem.call(this, key, value);
+      });
+
+      const rounds = find("[data-item-field=rounds]");
+      change(rounds, "5");
+      expect(editorStatus()).toContain("Could not save");
+      expect(rounds.value).toBe("3");
+      expect(card().querySelector(".exercise-stats").textContent).toContain("3 Sets");
+
+      change(find("[data-item-field=target]"), "6–8 Reps");
+
+      expect(editorStatus()).toBe("Saved.");
+      expect(stored("program").days.mon[0]).toMatchObject({ rounds: 3, target: "6–8 Reps" });
+      expect(rounds.value).toBe("3");
+      expect(card().querySelector(".exercise-stats").textContent).toContain("3 Sets • 6–8 Reps");
+    });
+
+    test("program edits preserve a running rest timer and unaffected card state", () => {
+      jest.useFakeTimers();
+      resetAndLoad();
+      document.querySelector('.tab-btn[data-day="mon"]').click();
+
+      const cards = [...document.querySelectorAll(".day-section.active .exercise-card")];
+      const runningCard = cards[0];
+      const unaffectedCard = cards[1];
+      const restPanel = runningCard.querySelector(".exercise-rest");
+      const draftSets = unaffectedCard.querySelector("[data-log-field=sets]");
+      draftSets.value = "4";
+
+      runningCard.querySelector("[data-rest-start]").click();
+      jest.advanceTimersByTime(2000);
+      expect(restPanel.querySelector(".rest-display").textContent).toBe("01:28");
+
+      change(find("[data-item-field=rounds]"), "1");
+      change(find("[data-item-field=restSeconds]"), "120");
+
+      const updatedCards = [...document.querySelectorAll(".day-section.active .exercise-card")];
+      expect(updatedCards[0].querySelector(".exercise-rest")).toBe(restPanel);
+      expect(restPanel.classList.contains("resting")).toBe(true);
+      expect(restPanel.querySelector(".rest-display").textContent).toBe("01:28");
+      expect(updatedCards[1]).toBe(unaffectedCard);
+      expect(updatedCards[1].querySelector("[data-log-field=sets]").value).toBe("4");
+
+      jest.advanceTimersByTime(88_000);
+      expect(restPanel.querySelector(".rest-display").textContent).toBe("00:00");
+      expect(restPanel.querySelector(".rest-status").textContent).toBe(
+        "All 1 round(s) complete — no rest needed."
+      );
+      expect(restPanel.querySelector("[data-rest-start]").disabled).toBe(true);
+    });
+
+    test("lowering rounds to a completed idle timer updates its status", () => {
+      jest.useFakeTimers();
+      resetAndLoad();
+      document.querySelector('.tab-btn[data-day="mon"]').click();
+
+      const cardBeforeEdit = document.querySelector(".day-section.active .exercise-card");
+      const restPanel = cardBeforeEdit.querySelector(".exercise-rest");
+      cardBeforeEdit.querySelector("[data-rest-start]").click();
+      jest.advanceTimersByTime(90_000);
+      expect(restPanel.querySelector(".rest-status").textContent).toBe(
+        "Rest complete — start round 2 of 3."
+      );
+
+      change(find("[data-item-field=rounds]"), "1");
+
+      const updatedRestPanel = document.querySelector(".day-section.active .exercise-rest");
+      expect(updatedRestPanel).toBe(restPanel);
+      expect(updatedRestPanel.querySelector(".rest-display").textContent).toBe("00:00");
+      expect(updatedRestPanel.querySelector(".rest-status").textContent).toBe(
+        "All 1 round(s) complete — no rest needed."
+      );
+      expect(updatedRestPanel.querySelector("[data-rest-start]").disabled).toBe(true);
+    });
+
+    test("removing an exercise stops its active rest timer", () => {
+      jest.useFakeTimers();
+      const removedCard = card();
+      const restPanel = removedCard.querySelector(".exercise-rest");
+      removedCard.querySelector("[data-rest-start]").click();
+      jest.advanceTimersByTime(1000);
+      const remaining = restPanel.querySelector(".rest-display").textContent;
+
+      find("[data-action=remove]").click();
+
+      expect(removedCard.isConnected).toBe(false);
+      expect(restPanel.classList.contains("resting")).toBe(false);
+      expect(restPanel.querySelector("[data-rest-skip]").disabled).toBe(true);
+      jest.advanceTimersByTime(100_000);
+      expect(restPanel.querySelector(".rest-display").textContent).toBe(remaining);
+    });
+
+    test("sets are logged one by one and totals follow", () => {
+      const totals = () => card().querySelector(".log-fields [data-log-field=weight]");
+      const field = (name, index = 0) => card().querySelectorAll(`[data-set-field=${name}]`)[index];
+      card().querySelector("[data-add-set]").click();
+      expect(document.activeElement).toBe(field("reps"));
+      change(field("weight"), "60");
+      change(field("reps"), "8");
+      change(field("rpe"), "8.5");
+      expect(totals().value).toBe("60");
+      expect(totals().disabled).toBe(true);
+
+      card().querySelector("[data-add-set]").click();
+      change(field("type", 1), "drop");
+      change(field("rpe", 1), "11");
+      expect(field("rpe", 1).classList).toContain("is-invalid");
+      expect(entry().setList).toEqual([
+        { type: "working", reps: 8, weight: 60, rpe: 8.5 },
+        { type: "drop", reps: 8, weight: 60, rpe: null }
+      ]);
+
+      card().querySelectorAll("[data-remove-set]")[1].click();
+      card().querySelector("[data-remove-set]").click();
+      expect(entry()).toEqual({ done: false, sets: 1, reps: 8, weight: 60 });
+      expect(totals().disabled).toBe(false);
+    });
+
+    test("pounds are used throughout and stored as kilograms", () => {
+      resetAndLoad({ storageData: { units: "lb" } });
+      expect(byId("weight-input").value).toBe("169.8");
+      expect(byId("weight-input").getAttribute("aria-label")).toBe("Weight in pounds");
+      type("name-input", "Asha");
+      expect(stored("profile").weight).toBe("77");
+      type("weight-input", "150");
+      expect(stored("profile").weight).toBe("68.039");
+      type("weight-input", "");
+      expect(stored("profile").weight).toBe("");
+      change(card().querySelector("[data-log-field=weight]"), "45");
+      expect(entry().weight).toBe(20.412);
+      expect(byId("plate-bar").value).toBe("45");
+    });
+
+    const changeElsewhere = (key, value) => {
+      localStorage.setItem(key, JSON.stringify(value));
+      window.dispatchEvent(Object.assign(new Event("storage"), { key }));
+    };
+
+    test("shows a profile changed in another tab without writing it back", () => {
+      const profile = { name: "Asha", age: "30", ethnicity: "Indian", height: "170 cm", weight: "60" };
+      localStorage.setItem("profile", JSON.stringify(profile));
+      const setItem = jest.spyOn(Storage.prototype, "setItem");
+      window.dispatchEvent(Object.assign(new Event("storage"), { key: "profile" }));
+
+      expect(byId("name-input").value).toBe("Asha");
+      expect(byId("weight-input").value).toBe("60");
+      expect(setItem).not.toHaveBeenCalled();
+      type("age-input", "31");
+      expect(stored("profile")).toEqual({ ...profile, age: "31" });
+
+      changeElsewhere("profile", { ...profile, name: "", weight: "" });
+      expect(byId("weight-input").value).toBe("");
+      type("age-input", "32");
+      expect(stored("profile")).toEqual({ ...profile, name: "", age: "32", weight: "" });
+
+      changeElsewhere("profile", {});
+      expect(byId("name-input").value).toBe("Tito");
+      expect(byId("weight-input").value).toBe("77");
+      expect(stored("profile")).toEqual({});
+    });
+
+    test("switches units changed in another tab, keeping typed values", () => {
+      const weight = () => card().querySelector("[data-log-field=weight]");
+      type("plate-target", "100");
+      card().querySelector("[data-rest-start]").click();
+      change(weight(), "40");
+      weight().focus();
+      weight().value = "50";
+      const setItem = jest.spyOn(Storage.prototype, "setItem");
+      changeElsewhere("units", "lb");
+
+      // Only the other tab's own write: the pending value is shown, not saved.
+      expect(setItem.mock.calls.map(([key]) => key)).toEqual(["units"]);
+      setItem.mockRestore();
+      expect(entry().weight).toBe(40);
+      expect(weight().value).toBe("110.2");
+      expect(byId("weight-input").value).toBe("169.8");
+      expect(byId("weight-input").getAttribute("aria-label")).toBe("Weight in pounds");
+      expect(byId("plate-target").value).toBe("220.5");
+      expect(byId("plate-bar").value).toBe("45");
+      expect(card().querySelector(".exercise-rest").classList).toContain("resting");
+
+      change(weight(), "45");
+      expect(entry().weight).toBe(20.412);
+      type("weight-input", "150");
+      expect(stored("profile").weight).toBe("68.039");
+
+      changeElsewhere("units", "kg");
+      expect(weight().value).toBe("20.41");
+      weight().focus();
+      weight().value = "";
+      changeElsewhere("units", "lb");
+      expect(weight().value).toBe("");
+      expect(entry().weight).toBe(20.412);
+    });
+
+    test("a carried weight is saved on blur without further typing, and only once", () => {
+      const weight = () => card().querySelector("[data-log-field=weight]");
+      change(weight(), "40");
+      weight().focus();
+      weight().value = "50";
+      changeElsewhere("units", "lb");
+      expect(entry().weight).toBe(40);
+      const setItem = jest.spyOn(Storage.prototype, "setItem");
+
+      byId("plate-target").focus();
+
+      expect(entry().weight).toBe(50);
+      expect(setItem.mock.calls.filter(([key]) => key === "workoutLog")).toHaveLength(1);
+      setItem.mockClear();
+      weight().focus();
+      weight().value = "135";
+      changeElsewhere("units", "kg");
+      dispatchChange(weight());
+      byId("plate-target").focus();
+      expect(setItem.mock.calls.filter(([key]) => key === "workoutLog")).toHaveLength(1);
+    });
+
+    test("a carried per-set weight refreshes derived totals in the displayed unit", () => {
+      const weight = () => card().querySelector("[data-set-field=weight]");
+      const total = () => card().querySelector(".log-fields [data-log-field=weight]");
+      card().querySelector("[data-add-set]").click();
+      change(weight(), "40");
+      weight().focus();
+      weight().value = "50";
+      changeElsewhere("units", "lb");
+      expect(entry().setList[0].weight).toBe(40);
+
+      byId("plate-target").focus();
+
+      expect(entry().setList[0].weight).toBe(50);
+      expect(weight().value).toBe("110.2");
+      expect(total().value).toBe("110.2");
+    });
+
+    test("a failed carried per-set save safely restores the stored weight", () => {
+      const weight = () => card().querySelector("[data-set-field=weight]");
+      card().querySelector("[data-add-set]").click();
+      change(weight(), "40");
+      weight().focus();
+      weight().value = "50";
+      changeElsewhere("units", "lb");
+      const setItem = Storage.prototype.setItem;
+      jest.spyOn(Storage.prototype, "setItem").mockImplementation(function (key, value) {
+        if (key === "workoutLog") throw new Error("quota");
+        return setItem.call(this, key, value);
+      });
+      const errors = jest.fn((event) => event.preventDefault());
+      window.addEventListener("error", errors);
+      try {
+        byId("plate-target").focus();
+
+        expect(errors).not.toHaveBeenCalled();
+        expect(entry().setList[0].weight).toBe(40);
+        expect(weight().value).toBe("88.2");
+        expect(card().querySelector(".log-fields [data-log-field=weight]").value).toBe("88.2");
+        expect(byId("streak-display").textContent).toBe("Could not save workout log.");
+      } finally {
+        window.removeEventListener("error", errors);
+      }
+    });
+
+    test("a carried weight retains original precision through repeated switches", () => {
+      const weight = () => card().querySelector("[data-log-field=weight]");
+      change(weight(), "40");
+      weight().focus();
+      weight().value = "50";
+      changeElsewhere("units", "lb");
+      changeElsewhere("units", "kg");
+      expect(weight().value).toBe("50");
+      changeElsewhere("units", "lb");
+      byId("plate-target").focus();
+      expect(entry().weight).toBe(50);
+
+      weight().focus();
+      weight().value = "";
+      changeElsewhere("units", "kg");
+      byId("plate-target").focus();
+      expect(stored("workoutLog")).toEqual({});
+    });
+
+    test("an invalid number draft never becomes a persisted clear after switching units", () => {
+      const weight = () => card().querySelector("[data-log-field=weight]");
+      change(weight(), "40");
+      weight().focus();
+      weight().value = "";
+      Object.defineProperty(weight(), "validity", { value: { badInput: true } });
+      changeElsewhere("units", "lb");
+      expect(weight().getAttribute("aria-invalid")).toBe("true");
+      byId("plate-target").focus();
+      expect(entry().weight).toBe(40);
+      expect(weight().getAttribute("aria-invalid")).toBe("true");
+    });
+
+    test("typing into a carried field uses the current unit instead of the original draft", () => {
+      const weight = () => card().querySelector("[data-log-field=weight]");
+      change(weight(), "40");
+      weight().focus();
+      weight().value = "50";
+      changeElsewhere("units", "lb");
+      weight().value = "45";
+      dispatchInput(weight());
+      dispatchChange(weight());
+      expect(entry().weight).toBe(20.412);
+
+      weight().value = "90";
+      changeElsewhere("units", "kg");
+      change(weight(), "60");
+      expect(entry().weight).toBe(60);
+    });
+
+    test("a clear with a focused per-set draft resets state without errors or stale writes", () => {
+      card().querySelector("[data-add-set]").click();
+      card().querySelector("[data-add-set]").click();
+      const weight = card().querySelector("[data-set-index='1'] [data-set-field=weight]");
+      weight.focus();
+      weight.value = "100";
+      changeElsewhere("units", "lb");
+      const errors = jest.fn((event) => event.preventDefault());
+      window.addEventListener("error", errors);
+      const setItem = jest.spyOn(Storage.prototype, "setItem");
+      try {
+        localStorage.clear();
+        window.dispatchEvent(Object.assign(new Event("storage"), { key: null }));
+        byId("plate-target").focus();
+        expect(errors).not.toHaveBeenCalled();
+        expect(setItem.mock.calls.filter(([key]) => key === "workoutLog" || key === "profile")).toHaveLength(0);
+        expect(stored("workoutLog")).toBeNull();
+        expect(card().querySelectorAll(".log-set")).toHaveLength(0);
+      } finally {
+        window.removeEventListener("error", errors);
+      }
+    });
+
+    test("handles each edit once, in the current unit, after repeated unit changes", () => {
+      const weight = () => card().querySelector("[data-log-field=weight]");
+      const moreReps = () => card().querySelector("[data-step-field=reps][data-step-delta='1']").click();
+      for (const next of ["lb", "kg", "lb"]) changeElsewhere("units", next);
+
+      moreReps();
+      moreReps();
+      expect(entry().reps).toBe(2);
+      change(weight(), "45");
+      expect(entry().weight).toBe(20.412);
+      card().querySelector("[data-add-set]").click();
+      const sets = entry().setList.length;
+      card().querySelector("[data-add-set]").click();
+      expect(entry().setList).toHaveLength(sets + 1);
+      card().querySelector("[data-remove-set]").click();
+      expect(entry().setList).toHaveLength(sets);
+
+      const setWeight = () => card().querySelector("[data-set-field=weight]");
+      change(setWeight(), "90");
+      expect(entry().setList[0].weight).toBe(40.823);
+      const setReps = () => card().querySelector("[data-set-field=reps]");
+      setReps().focus();
+      setReps().value = "7";
+      changeElsewhere("units", "kg");
+      expect(setReps().value).toBe("7");
+      expect(entry().setList[0].reps).toBe(2);
+    });
+
+    test("a unit change keeps custom or empty calculator and profile fields", () => {
+      type("weight-input", "");
+      type("plate-bar", "15");
+      card().querySelector("[data-log-field=weight]").focus();
+      changeElsewhere("units", "lb");
+      expect(byId("plate-bar").value).toBe("33.1");
+      expect(byId("plate-target").value).toBe("");
+      expect(byId("weight-input").value).toBe("");
+      expect(stored("workoutLog")).toBeNull();
+
+      type("plate-bar", "");
+      changeElsewhere("units", "lb");
+      changeElsewhere("units", "kg");
+      expect(byId("plate-bar").value).toBe("");
+    });
+
+    test("clearing storage in another tab resets the profile and unit", () => {
+      changeElsewhere("units", "lb");
+      type("name-input", "Asha");
+      card().querySelector("[data-log-field=weight]").focus();
+      card().querySelector("[data-log-field=weight]").value = "45";
+      localStorage.clear();
+      window.dispatchEvent(Object.assign(new Event("storage"), { key: null }));
+
+      expect(byId("name-input").value).toBe("Tito");
+      expect(byId("weight-input").value).toBe("77");
+      expect(byId("weight-input").getAttribute("aria-label")).toBe("Weight in kilograms");
+      expect(byId("plate-bar").value).toBe("20");
+      expect(stored("profile")).toBeNull();
+      expect(stored("workoutLog")).toBeNull();
+      change(card().querySelector("[data-log-field=weight]"), "45");
+      expect(entry().weight).toBe(45);
+    });
+
+    test("the calculator shows plates and warm-up sets", () => {
+      type("plate-target", "101");
+      expect(byId("plate-result").textContent).toBe("101 kg: 25 + 15 per side (makes 100 kg)");
+      expect(byId("warmup-list").firstElementChild.textContent).toContain("20 kg — empty bar");
+      for (const [target, bar] of [["10", "20"], ["100", ""], ["100", "-1"], ["5000", "20"], ["", "20"]]) {
+        byId("plate-target").value = target;
+        type("plate-bar", bar);
+        expect(byId("plate-result").textContent).toContain("Enter a target");
+        expect(byId("warmup-list").children).toHaveLength(0);
+      }
+    });
+
+    test("refreshes all log controls and suggestions after another tab changes the log", () => {
+      const storageEvent = (key) => window.dispatchEvent(Object.assign(new Event("storage"), { key }));
+      const currentCard = card();
+      const key = currentCard.dataset.exerciseKey;
+      const previousDate = new Date();
+      previousDate.setDate(previousDate.getDate() - 7);
+      const previous = getLocalDateKey(previousDate);
+      const today = getLocalDateKey();
+      localStorage.setItem("workoutLog", JSON.stringify({
+        [previous]: { dayId: "mon", entries: { [key]: { done: true, sets: 3, reps: 12, weight: 20 } } },
+        [today]: {
+          dayId: currentCard.dataset.dayId,
+          entries: {
+            [key]: {
+              done: true,
+              setList: [
+                { type: "working", reps: 8, weight: 20, rpe: 7 },
+                { type: "drop", reps: 5, weight: 15, rpe: null }
+              ]
+            }
+          }
+        }
+      }));
+      storageEvent("other");
+      expect(byId("history-list").children).toHaveLength(0);
+      storageEvent("workoutLog");
+      const refreshed = document.querySelector(`[data-exercise-key="${key}"]`);
+      expect(refreshed.querySelector("[data-log-field=done]").checked).toBe(true);
+      expect(refreshed.querySelectorAll(".log-set")).toHaveLength(2);
+      expect(refreshed.querySelector("[data-set-index='0'] [data-set-field='reps']").value).toBe("8");
+      expect(refreshed.querySelector(".log-last").textContent).toBe(`Last time (${previous}): 3×12 @ 20 kg`);
+      expect(refreshed.querySelector(".log-next").textContent).toContain("every set reached 12 reps");
+
+      refreshed.querySelectorAll("[data-remove-set]")[1].click();
+      expect(stored("workoutLog")[today].entries[key].setList).toHaveLength(1);
+      expect(stored("workoutLog")[today].entries[key].setList[0].reps).toBe(8);
+    });
+
+    test.each([
+      "[data-set-field=reps]",
+      "[data-add-set]",
+      "[data-remove-set]"
+    ])("refreshing another tab's log preserves focus on %s and expanded set details", (selector) => {
+      card().querySelector("[data-add-set]").click();
+      const currentCard = card();
+      const details = currentCard.querySelector(".log-sets");
+      details.open = true;
+      currentCard.querySelector(selector).focus();
+
+      window.dispatchEvent(Object.assign(new Event("storage"), { key: "workoutLog" }));
+
+      expect(document.activeElement).toBe(currentCard.querySelector(selector));
+      expect(currentCard.querySelector(".log-sets").open).toBe(true);
+    });
+
+    test("refreshing after another tab removes the focused set moves focus to Add set", () => {
+      card().querySelector("[data-add-set]").click();
+      card().querySelector("[data-add-set]").click();
+      card().querySelector("[data-set-index='1'] [data-set-field=reps]").focus();
+      const log = stored("workoutLog");
+      log[getLocalDateKey()].entries[card().dataset.exerciseKey].setList.pop();
+      localStorage.setItem("workoutLog", JSON.stringify(log));
+
+      window.dispatchEvent(Object.assign(new Event("storage"), { key: "workoutLog" }));
+
+      expect(card().querySelectorAll(".log-set")).toHaveLength(1);
+      expect(document.activeElement).toBe(card().querySelector("[data-add-set]"));
+    });
+
+    test("a failed clear keeps the session and reports the error", () => {
+      resetAndLoad();
+      const checkbox = card().querySelector("[data-log-field=done]");
+      checkbox.checked = true;
+      dispatchChange(checkbox);
+      jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+
+      expect(() => document.getElementById("clear-today-log").click()).not.toThrow();
+
+      expect(card().querySelector("[data-log-field=done]").checked).toBe(true);
+      expect(document.getElementById("history-list").children).toHaveLength(1);
+      expect(document.getElementById("streak-display").textContent).toBe("Could not save workout log.");
     });
   });
 });

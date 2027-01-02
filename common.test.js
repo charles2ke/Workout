@@ -144,4 +144,82 @@ describe("common.js", () => {
       expect(common.storage.get(common.PREFS_KEY, null)).toEqual(common.PREFS_DEFAULTS);
     });
   });
+
+  describe("weight units", () => {
+    test("the unit is kilograms unless pounds are saved", () => {
+      expect(common.loadUnit()).toBe("kg");
+      common.saveUnit("lb");
+      expect(common.loadUnit()).toBe("lb");
+      common.saveUnit("stone");
+      expect(common.loadUnit()).toBe("kg");
+    });
+
+    test("every pound value survives the trip to kilograms and back", () => {
+      for (let pounds = 0; pounds <= 2200; pounds += 0.5) {
+        expect(common.toDisplayWeight(common.toKilograms(pounds, "lb"), "lb")).toBe(pounds);
+      }
+      expect(common.toDisplayWeight(common.toKilograms(20.5, "kg"), "kg")).toBe(20.5);
+    });
+  });
+
+  describe("saveTextFile", () => {
+    const save = () => common.saveTextFile("a.json", "application/json", "{}");
+    const mockNavigator = (key, value) => Object.defineProperty(navigator, key, { value, configurable: true });
+
+    afterEach(() => {
+      delete window.Capacitor;
+      for (const key of ["canShare", "share", "clipboard"]) delete navigator[key];
+      jest.restoreAllMocks();
+      jest.useRealTimers();
+    });
+
+    test("downloads in a browser and releases the file afterwards", async () => {
+      jest.useFakeTimers();
+      URL.createObjectURL = jest.fn(() => "blob:x");
+      URL.revokeObjectURL = jest.fn();
+      let clicked;
+      jest.spyOn(window.HTMLAnchorElement.prototype, "click").mockImplementation(function () { clicked = this; });
+      await expect(save()).resolves.toBe("Download started: a.json");
+      expect(clicked.download).toBe("a.json");
+      expect(clicked.isConnected).toBe(false);
+      jest.runAllTimers();
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:x");
+    });
+
+    test("shares in a native shell and says when that was cancelled", async () => {
+      window.Capacitor = { isNativePlatform: () => true };
+      const share = jest.fn().mockResolvedValue();
+      mockNavigator("canShare", () => true);
+      mockNavigator("share", share);
+      await expect(save()).resolves.toBe("Shared a.json");
+      expect(share.mock.calls[0][0].files[0].name).toBe("a.json");
+      share.mockRejectedValue(new Error("AbortError"));
+      await expect(save()).resolves.toContain("nothing was saved");
+    });
+
+    test("falls back to the clipboard where files cannot be shared", async () => {
+      window.Capacitor = { isNativePlatform: () => true };
+      const writeText = jest.fn().mockResolvedValue();
+      mockNavigator("clipboard", { writeText });
+      await expect(save()).resolves.toContain("copied to the clipboard");
+      expect(writeText).toHaveBeenCalledWith("{}");
+      writeText.mockRejectedValue(new Error("denied"));
+      await expect(save()).resolves.toContain("Could not save");
+    });
+  });
+
+  test("a page restored from the back/forward cache reloads only if its data changed", () => {
+    const reload = jest.spyOn(common.navigation, "reload").mockImplementation(() => {});
+    const show = (persisted) => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted }));
+    common.reloadIfOutdated(["k"]);
+    window.dispatchEvent(new Event("pagehide"));
+    show(true);
+    expect(reload).not.toHaveBeenCalled();
+    common.storage.set("k", 1);
+    show(false);
+    expect(reload).not.toHaveBeenCalled();
+    show(true);
+    expect(reload).toHaveBeenCalledTimes(1);
+    reload.mockRestore();
+  });
 });

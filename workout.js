@@ -1,171 +1,9 @@
-// ===== Data =====
+// Workout Program page: day tabs, exercise cards, logging, timers and profile.
+// The plan itself lives in program.js.
 
 // Wrapped in an IIFE: these files are loaded as plain <script> tags, which share
 // one global scope, so top-level declarations would otherwise collide.
 (function () {
-
-const WORKOUT_DATA = [
-  {
-    id: "mon",
-    label: "Mon",
-    title: "Monday: Upper Body Push & Pull",
-    description: "Upper body strength and joint stability.",
-    estimatedMinutes: 45,
-    exercises: [
-      {
-        id: "bench-press-push-ups",
-        name: "Bench Press / Push-ups",
-        stats: "3 Sets • 8–12 Reps • 90s Rest",
-        notes: "Retract shoulder blades; elbows tucked at 45°.",
-        difficulty: "Moderate",
-        restSeconds: 90,
-        rounds: 3,
-        illustration: "press",
-        videos: [
-          { title: "Bench press", youtubeId: "SCVCLChPQFY" },
-          { title: "Push-up", youtubeId: "_l3ySVKYVJ8" }
-        ]
-      },
-      {
-        id: "lat-pulldowns-pull-ups",
-        name: "Lat Pulldowns / Pull-ups",
-        stats: "3 Sets • 8–10 Reps • 90s Rest",
-        notes: "Drive with elbows down smoothly to upper chest.",
-        difficulty: "Moderate",
-        restSeconds: 90,
-        rounds: 3,
-        illustration: "pull",
-        videos: [
-          { title: "Lat pulldown", youtubeId: "CAwf7n6Luuc" },
-          { title: "Strict pull-up", youtubeId: "HRV5YKKaeVw" }
-        ]
-      }
-    ]
-  },
-  {
-    id: "tue",
-    label: "Tue",
-    title: "Tuesday: Lower Body & Core",
-    description: "Leg power with spine protection.",
-    estimatedMinutes: 40,
-    exercises: [
-      {
-        id: "goblet-squats",
-        name: "Goblet Squats",
-        stats: "3 Sets • 10–12 Reps • 90s Rest",
-        notes: "Upright chest, sit between hips, knees out.",
-        difficulty: "Moderate",
-        restSeconds: 90,
-        rounds: 3,
-        illustration: "squat",
-        videos: [{ title: "Goblet squat", youtubeId: "gCESNsDsbqk" }]
-      }
-    ]
-  },
-  {
-    id: "wed",
-    label: "Wed",
-    title: "Wednesday: Active Recovery",
-    description: "Aerobic base and joint mobility work.",
-    estimatedMinutes: 30,
-    exercises: [
-      {
-        id: "zone-2-cardio",
-        name: "Zone 2 Cardio",
-        stats: "30 Mins • HR 105–120 BPM",
-        notes: "Brisk walk, light cycling, or light rowing.",
-        difficulty: "Easy",
-        restSeconds: 30,
-        rounds: 1,
-        illustration: "cardio",
-        videos: [{ title: "Finding your Zone 2 pace", youtubeId: "1RqY5EYOM0k" }]
-      }
-    ]
-  },
-  {
-    id: "thu",
-    label: "Thu",
-    title: "Thursday: Upper Body Hypertrophy",
-    description: "Posture strengthening and back alignment.",
-    estimatedMinutes: 40,
-    exercises: [
-      {
-        id: "single-arm-db-rows",
-        name: "Single-Arm DB Rows",
-        stats: "3 Sets • 10 Reps/side • 60s Rest",
-        notes: "Pull dumbbell to hip, keeping elbow close.",
-        difficulty: "Moderate",
-        restSeconds: 60,
-        rounds: 3,
-        illustration: "row",
-        videos: [{ title: "Single-arm dumbbell row", youtubeId: "pYcpY20QaE8" }]
-      }
-    ]
-  },
-  {
-    id: "fri",
-    label: "Fri",
-    title: "Friday: Lower Body & Posterior Chain",
-    description: "Glutes and hamstrings for joint support.",
-    estimatedMinutes: 40,
-    exercises: [
-      {
-        id: "bulgarian-split-squats",
-        name: "Bulgarian Split Squats",
-        stats: "3 Sets • 8 Reps/leg • 90s Rest",
-        notes: "Keep front foot flat; controls hip stability.",
-        difficulty: "Hard",
-        restSeconds: 90,
-        rounds: 3,
-        illustration: "split",
-        videos: [{ title: "Bulgarian split squat", youtubeId: "2C-uNgKwPLE" }]
-      }
-    ]
-  },
-  {
-    id: "sat",
-    label: "Sat",
-    title: "Saturday: Full Body Conditioning",
-    description: "Endurance circuit and core strength.",
-    estimatedMinutes: 35,
-    exercises: [
-      {
-        id: "kettlebell-swings",
-        name: "Kettlebell Swings",
-        stats: "3 Rounds • 12–15 Reps",
-        notes: "Explode from the hips; power comes from glutes.",
-        difficulty: "Moderate",
-        restSeconds: 45,
-        rounds: 3,
-        illustration: "swing",
-        videos: [{ title: "Kettlebell swing", youtubeId: "OPcG_thX6Dc" }]
-      }
-    ]
-  },
-  {
-    id: "sun",
-    label: "Sun",
-    title: "Sunday: Rest & Recovery",
-    description: "Full rest day for total muscle recovery.",
-    estimatedMinutes: 20,
-    exercises: [
-      {
-        id: "foam-rolling-walk",
-        name: "Foam Rolling & Walk",
-        stats: "15–20 Mins • Light Pressure",
-        notes: "Focus on upper back, quads, and calves.",
-        difficulty: "Easy",
-        restSeconds: 30,
-        rounds: 1,
-        illustration: "recovery",
-        videos: [
-          { title: "Calf foam rolling", youtubeId: "w-e7YIpiok0" },
-          { title: "Walking technique", youtubeId: "2SiZzfHanQY" }
-        ]
-      }
-    ]
-  }
-];
 
 // ===== Utilities =====
 /* istanbul ignore next -- browser global in the page, require() under Jest */
@@ -174,12 +12,25 @@ const Common = (typeof window !== "undefined" && window.WorkoutCommon) || requir
 /* istanbul ignore next -- browser global in the page, require() under Jest */
 const Log = (typeof window !== "undefined" && window.WorkoutLog) || require("./workout-log.js");
 
-const { storage, getLocalDateKey, formatSeconds, createElement, toNumber, loadPrefs } = Common;
+/* istanbul ignore next -- browser global in the page, require() under Jest */
+const Program = (typeof window !== "undefined" && window.WorkoutProgram) || require("./program.js");
+
+/* istanbul ignore next -- browser global in the page, require() under Jest */
+const Training = (typeof window !== "undefined" && window.TrainingCore) || require("./training-core.js");
+
+/* istanbul ignore next -- browser global in the page, require() under Jest */
+const { createLogControls, bindLogControls } = (typeof window !== "undefined" && window.LogUi) || require("./log-ui.js");
+
+/* istanbul ignore next -- browser global in the page, require() under Jest */
+const { mountProgramEditor } = (typeof window !== "undefined" && window.ProgramEditor) || require("./program-editor.js");
+
+const { storage, getLocalDateKey, formatSeconds, createElement, toNumber, loadPrefs, loadUnit, toDisplayWeight, toKilograms } = Common;
+const { WORKOUT_DATA, loadProgram, saveProgram, resolveDays, groupText } = Program;
+const { suggestNext, DEFAULT_BAR, platesPerSide, warmupRamp } = Training;
 const {
-  LOG_FIELDS,
+  WORKOUT_LOG_KEY,
   exerciseKey,
   exerciseIdentity,
-  validateLogValue,
   loadLog,
   getEntry,
   updateEntry,
@@ -357,96 +208,45 @@ function createVideoControls(exercise) {
 
 // ===== Workout log =====
 let workoutLog = loadLog();
+let program = loadProgram();
+let programDays = resolveDays(program);
+let unit = loadUnit();
+
+// Only the plan's own exercises predate stable ids. A custom exercise may share
+// a name with one of them and must not adopt its history.
+function legacyKeyFor(exercise) {
+  return exercise.id && !exercise.custom ? exerciseKey(exercise.name) : null;
+}
 
 function exerciseIdentitiesFor(day) {
   return day.exercises.map((exercise) => ({
     key: exerciseIdentity(exercise),
-    legacyKey: exerciseKey(exercise.name)
+    legacyKey: legacyKeyFor(exercise)
   }));
 }
 
 function lastPerformanceText(key, todayKey, legacyKey) {
   const previous = lastPerformance(workoutLog, key, todayKey, legacyKey);
   if (!previous) return "No previous entry yet — today sets the baseline.";
-  return `Last time (${previous.dateKey}): ${formatPerformance(previous.entry)}`;
+  return `Last time (${previous.dateKey}): ${formatPerformance(previous.entry, unit)}`;
 }
 
-// One side of a counter-style control: taps adjust the sibling number input by
-// a single step and re-use the existing change handler to persist the value.
-function createStepperButton(field, delta, label, exerciseName) {
-  const decreasing = delta < 0;
-  return createElement("button", {
-    className: `stepper-btn${decreasing ? " decrease" : " increase"}`,
-    text: decreasing ? "\u2212" : "+",
-    attrs: {
-      type: "button",
-      "data-step-field": field,
-      "data-step-delta": String(delta),
-      "aria-label": `${decreasing ? "Decrease" : "Increase"} ${label.toLowerCase()} for ${exerciseName}`
-    }
-  });
-}
-
-// Builds the per-exercise log controls: a done checkbox, the sets/reps/weight
-// actually performed, and what to beat from the last time it was recorded.
-// The exercise name goes into every accessible name so a screen-reader user
-// navigating the form controls knows which exercise they are updating.
-function createLogControls(exerciseName, key, todayKey, legacyKey) {
-  const entry = getEntry(workoutLog, todayKey, key, legacyKey);
-
-  const checkbox = createElement("input", {
-    className: "log-check",
-    attrs: { type: "checkbox", "data-log-field": "done", "aria-label": `Mark ${exerciseName} complete` }
-  });
-  checkbox.checked = entry.done;
-
-  const fields = LOG_FIELDS.map(({ field, label, min, max, step, counter }) => {
-    const input = createElement("input", {
-      className: "log-input",
-      attrs: {
-        type: "number",
-        min: String(min),
-        max: String(max),
-        step: String(step),
-        inputmode: "decimal",
-        "data-log-field": field,
-        "aria-label": `${label} performed for ${exerciseName}`
-      }
-    });
-    input.value = entry[field] === null ? "" : String(entry[field]);
-    // Whole-number fields get counter-style steppers so a set or rep can be
-    // added with one tap mid-workout instead of typing into a number field.
-    // A <label> may only wrap one labelable control, so counters use a plain
-    // wrapper plus a text span; every control already has its own aria-label.
-    if (counter) {
-      return createElement("div", {
-        className: "log-field log-counter",
-        children: [
-          createElement("span", { className: "log-field-text", text: label }),
-          createStepperButton(field, -step, label, exerciseName),
-          input,
-          createStepperButton(field, step, label, exerciseName)
-        ]
-      });
-    }
-    return createElement("label", { className: "log-field", text: label, children: [input] });
-  });
-
-  return createElement("div", {
-    className: "exercise-log",
-    children: [
-      createElement("label", { className: "log-done", text: "Done", children: [checkbox] }),
-      createElement("div", { className: "log-fields", children: fields }),
-      createElement("p", { className: "log-last", text: lastPerformanceText(key, todayKey, legacyKey) })
-    ]
-  });
+// Builds the per-exercise log controls: what was actually performed, what to
+// beat from the last time it was recorded, and what to aim for next.
+function createCardLogControls(card) {
+  const { exerciseKey: key, legacyExerciseKey: legacyKey, exerciseName, target, rounds } = card.dataset;
+  const todayKey = getLocalDateKey();
+  const suggestion = suggestNext(workoutLog, { key, legacyKey, beforeDateKey: todayKey, target, rounds: Number(rounds), unit });
+  const lines = [{ className: "log-last", text: lastPerformanceText(key, todayKey, legacyKey) }];
+  if (suggestion) lines.push({ className: "log-next", text: suggestion });
+  return createLogControls({ name: exerciseName, entry: getEntry(workoutLog, todayKey, key, legacyKey), unit, lines });
 }
 
 // Per-exercise rest timer: the athlete taps "Round done" after finishing a
 // round (set) and the countdown for that exercise's own rest interval starts,
 // repeating until every round of the exercise is complete.
 function createRestTimer(exercise) {
-  // Every exercise in WORKOUT_DATA declares both values.
+  // Every exercise in the program declares both values.
   const rounds = Number(exercise.rounds);
   const restSeconds = Number(exercise.restSeconds);
 
@@ -513,11 +313,16 @@ function renderTabs(days) {
   tabsNav.replaceChildren(fragment);
 }
 
-function renderDays(days) {
-  // Any running rest timer belongs to a card that is about to be replaced.
-  stopActiveRest();
+function renderDays(days, { preserveCards = false } = {}) {
+  // Full renders replace every card; editor renders reuse unchanged cards.
+  if (!preserveCards) stopActiveRest();
+  const existingCards = new Map(
+    Array.from(workoutContent.querySelectorAll(".exercise-card"), (card) => [
+      `${card.dataset.dayId}:${card.dataset.exerciseKey}`,
+      card
+    ])
+  );
   const fragment = document.createDocumentFragment();
-  const todayKey = getLocalDateKey();
 
   days.forEach((day) => {
     const section = document.createElement("section");
@@ -553,6 +358,17 @@ function renderDays(days) {
     grid.setAttribute("aria-label", `${day.label} exercises`);
 
     day.exercises.forEach((exercise) => {
+      const cardKey = `${day.id}:${exerciseIdentity(exercise)}`;
+      const previousCard = preserveCards ? existingCards.get(cardKey) : null;
+      const signature = JSON.stringify({
+        exercise: { ...exercise, group: exercise.group ?? "" },
+        group: groupText(day, exercise)
+      });
+      if (previousCard?.dataset.renderSignature === signature) {
+        grid.appendChild(previousCard);
+        return;
+      }
+
       const card = document.createElement("article");
       card.className = "exercise-card";
 
@@ -593,19 +409,50 @@ function renderDays(days) {
       copyButton.textContent = "Copy details";
 
       const key = exerciseIdentity(exercise);
-      const legacyKey = exercise.id ? exerciseKey(exercise.name) : null;
       card.dataset.exerciseKey = key;
-      card.dataset.legacyExerciseKey = legacyKey || "";
+      card.dataset.legacyExerciseKey = legacyKeyFor(exercise) || "";
       card.dataset.dayId = day.id;
+      card.dataset.exerciseName = exercise.name;
+      card.dataset.target = exercise.target;
+      card.dataset.rounds = String(exercise.rounds);
+      card.dataset.renderSignature = signature;
 
-      info.append(exerciseTitle, stats, difficulty, notes);
+      const group = groupText(day, exercise);
+      info.append(exerciseTitle, stats);
+      if (group) info.append(createElement("p", { className: "exercise-group", text: group }));
+      info.append(difficulty, notes);
       if (exercise.videos?.length) info.append(createVideoControls(exercise));
       info.append(
         copyButton,
-        createLogControls(exercise.name, key, todayKey, legacyKey),
+        createCardLogControls(card),
         createRestTimer(exercise)
       );
       card.append(svgContainer, info);
+
+      if (previousCard) {
+        const oldRest = previousCard.querySelector(".exercise-rest");
+        const newRest = card.querySelector(".exercise-rest");
+        oldRest.dataset.restSeconds = String(exercise.restSeconds);
+        oldRest.dataset.restRounds = String(exercise.rounds);
+        oldRest.querySelector(".rest-title").textContent = `Rest timer · ${exercise.restSeconds}s`;
+        if (activeRest?.panel !== oldRest) {
+          const { round } = restPanelState(oldRest);
+          const start = oldRest.querySelector(".rest-start");
+          oldRest.classList.remove("resting");
+          oldRest.querySelector(".rest-skip").disabled = true;
+          if (round >= exercise.rounds) {
+            setRestDisplay(oldRest, 0);
+            setRestStatus(oldRest, `All ${exercise.rounds} round(s) complete — no rest needed.`, "done");
+            start.disabled = true;
+          } else {
+            setRestDisplay(oldRest, exercise.restSeconds);
+            setRestStatus(oldRest, `Round ${round + 1} of ${exercise.rounds} — tap when the round is done.`);
+            start.disabled = false;
+          }
+        }
+        newRest.replaceWith(oldRest);
+      }
+
       grid.appendChild(card);
     });
 
@@ -614,9 +461,24 @@ function renderDays(days) {
   });
 
   workoutContent.replaceChildren(fragment);
+  if (preserveCards && activeRest && !activeRest.panel.isConnected) stopActiveRest();
 }
 
 let currentDayId = WORKOUT_DATA[0].id;
+
+const programEditor = mountProgramEditor(document.getElementById("program-editor"), {
+  getProgram: () => program,
+  setProgram(next) {
+    if (!saveProgram(next)) return false;
+    program = next;
+    programDays = resolveDays(program);
+    renderDays(programDays, { preserveCards: true });
+    activateDay(currentDayId);
+    refreshLogViews();
+    return true;
+  },
+  getDay: () => programDays.find((day) => day.id === currentDayId)
+});
 
 function activateDay(dayId, focusTab = false) {
   const tabs = Array.from(document.querySelectorAll(".tab-btn"));
@@ -641,7 +503,10 @@ function activateDay(dayId, focusTab = false) {
     panel.hidden = !isActive;
   });
 
-  currentDayId = selectedId;
+  if (currentDayId !== selectedId) {
+    currentDayId = selectedId;
+    programEditor.render();
+  }
   storage.set("selectedDay", { dayId: selectedId, dateKey: getLocalDateKey() });
   if (focusTab) {
     selectedTab.focus();
@@ -731,7 +596,7 @@ workoutContent.addEventListener("click", async (event) => {
 // ===== Log rendering =====
 function renderProgress() {
   const todayKey = getLocalDateKey();
-  for (const day of WORKOUT_DATA) {
+  for (const day of programDays) {
     const element = document.getElementById(`progress-${day.id}`);
     /* istanbul ignore next -- the element is always rendered with its day */
     if (!element) continue;
@@ -760,7 +625,11 @@ function renderHistory() {
     ...sessions.map((session) =>
       createElement("li", {
         className: "history-item",
-        text: `${session.dateKey} · ${dayTitleFor(session.dayId)} · ${session.completed} of ${session.logged} logged exercise(s) complete`
+        text: `${session.dateKey} · ${dayTitleFor(session.dayId)} · ${session.completed} of ${session.logged} logged exercise(s) complete `,
+        children: [createElement("a", {
+          text: "Edit",
+          attrs: { href: `progress.html#${session.dateKey}`, "aria-label": `Edit the session of ${session.dateKey}` }
+        })]
       })
     )
   );
@@ -768,51 +637,209 @@ function renderHistory() {
   clearTodayButton.disabled = !workoutLog[getLocalDateKey()];
 }
 
+function refreshCardLogControls({ exerciseKey, legacyExerciseKey, exceptCard } = {}) {
+  for (const card of workoutContent.querySelectorAll(".exercise-card")) {
+    if (card === exceptCard) continue;
+    if (exerciseKey && card.dataset.exerciseKey !== exerciseKey &&
+      (!legacyExerciseKey || card.dataset.legacyExerciseKey !== legacyExerciseKey)) continue;
+    const controls = card.querySelector(".exercise-log");
+
+    const wasOpen = controls.querySelector(".log-sets").open;
+    const active = controls.contains(document.activeElement) ? document.activeElement : null;
+    let activeSelector = null;
+    if (active?.dataset.logField) activeSelector = `[data-log-field="${active.dataset.logField}"]`;
+    else if (active?.dataset.setField) {
+      const row = active.closest("[data-set-index]");
+      activeSelector = `[data-set-index="${row.dataset.setIndex}"] [data-set-field="${active.dataset.setField}"]`;
+    } else if (active?.hasAttribute("data-add-set")) activeSelector = "[data-add-set]";
+    else if (active?.hasAttribute("data-remove-set")) {
+      activeSelector = `[data-set-index="${active.closest("[data-set-index]").dataset.setIndex}"] [data-remove-set]`;
+    }
+
+    const refreshed = createCardLogControls(card);
+    refreshed.querySelector(".log-sets").open = wasOpen;
+    controls.replaceWith(refreshed);
+    if (activeSelector) {
+      const focusTarget = refreshed.querySelector(activeSelector) || refreshed.querySelector("[data-add-set]");
+      focusTarget.focus();
+    }
+  }
+}
+
 function refreshLogViews() {
   renderProgress();
   renderHistory();
 }
 
-// Delegated so the controls survive re-renders of the day panels.
+// The log controls convert with the unit they were bound with, so their
+// listeners are replaced whenever the unit changes.
+let logControlListeners;
+
+function bindCardLogControls(inputUnit = unit) {
+  logControlListeners?.abort();
+  logControlListeners = new AbortController();
+  const { signal } = logControlListeners;
+  const container = {
+    addEventListener: (type, listener) => workoutContent.addEventListener(type, listener, { signal })
+  };
+
+  bindLogControls(container, {
+    unit: inputUnit,
+    getEntry: ({ dataset }) => getEntry(workoutLog, getLocalDateKey(), dataset.exerciseKey, dataset.legacyExerciseKey),
+    applyPatch(card, patch) {
+      const { dataset } = card;
+      try {
+        workoutLog = updateEntry(workoutLog, getLocalDateKey(), dataset.dayId, dataset.exerciseKey, patch, dataset.legacyExerciseKey);
+      } catch {
+        refreshCardLogControls({ exerciseKey: dataset.exerciseKey, legacyExerciseKey: dataset.legacyExerciseKey });
+        refreshLogViews();
+        streakDisplay.textContent = "Could not save workout log.";
+        return false;
+      }
+      refreshCardLogControls({
+        exerciseKey: dataset.exerciseKey,
+        legacyExerciseKey: dataset.legacyExerciseKey,
+        exceptCard: card
+      });
+      refreshLogViews();
+      return true;
+    },
+    createControls: createCardLogControls
+  });
+}
+
+bindCardLogControls();
+
+// Replacing a focused control resets the browser's native change tracking.
+// Persist its carried draft on the next blur, but never when it is replaced
+// again by a storage refresh or after its ordinary change handler has run.
+const carriedLogInputs = new WeakMap();
+workoutContent.addEventListener("input", (event) => {
+  carriedLogInputs.delete(event.target);
+});
 workoutContent.addEventListener("change", (event) => {
-  const control = event.target.closest("[data-log-field]");
-  if (!control) {
+  const input = event.target;
+  const draft = carriedLogInputs.get(input);
+  if (!draft) return;
+  carriedLogInputs.delete(input);
+  if (input.value !== draft.display) return;
+  event.stopImmediatePropagation();
+  if (draft.badInput) {
+    input.classList.add("is-invalid");
+    input.setAttribute("aria-invalid", "true");
     return;
   }
-
-  const card = control.closest(".exercise-card");
-  const field = control.dataset.logField;
-
-  let patch;
-  if (field === "done") {
-    patch = { done: control.checked };
-  } else {
-    // A number input exposes unparsable text as an empty value plus badInput,
-    // so an empty string alone cannot be trusted to mean "cleared".
-    const badInput = Boolean(control.validity && control.validity.badInput);
-    const { valid, value } = badInput
-      ? { valid: false, value: null }
-      : validateLogValue(field, control.value);
-    control.classList.toggle("is-invalid", !valid);
-    control.setAttribute("aria-invalid", valid ? "false" : "true");
-    if (!valid) return;
-    patch = { [field]: value };
+  // Validate and save the original input in its original unit. Its rounded
+  // display in the new unit may not satisfy that unit's half-unit step.
+  input.value = draft.raw;
+  bindCardLogControls(draft.unit);
+  try {
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  } finally {
+    bindCardLogControls();
+    input.value = draft.display;
+    if (input.isConnected && input.dataset.setField) {
+      // The shared handler derived totals using the draft's original unit.
+      const card = input.closest(".exercise-card");
+      const selector = ".log-fields [data-log-field=weight]";
+      card.querySelector(selector).value = createCardLogControls(card).querySelector(selector).value;
+    }
   }
+}, true);
+workoutContent.addEventListener("focusout", (event) => {
+  const input = event.target;
+  if (carriedLogInputs.has(input) && input.isConnected) input.dispatchEvent(new Event("change", { bubbles: true }));
+});
 
-  workoutLog = updateEntry(
-    workoutLog,
-    getLocalDateKey(),
-    card.dataset.dayId,
-    card.dataset.exerciseKey,
-    patch,
-    card.dataset.legacyExerciseKey
-  );
+// What has been typed into the focused log field but not yet committed.
+function pendingLogValue() {
+  const input = document.activeElement;
+  if (!workoutContent.contains(input) || !input.matches(".log-input")) return null;
+  const carried = carriedLogInputs.get(input);
+  if (carried && input.value === carried.display) return carried;
+  const card = input.closest(".exercise-card");
+  const index = [...card.querySelectorAll(".log-input")].indexOf(input);
+  const saved = createCardLogControls(card).querySelectorAll(".log-input")[index].value;
+  const badInput = input.validity.badInput;
+  return input.value === saved && !badInput ? null : { raw: input.value, unit, badInput };
+}
+
+// Switches units in place: a reload would discard running rest timers and
+// anything typed but not saved, such as calculator weights.
+function syncUnit({ preservePending }) {
+  const next = loadUnit();
+  if (next === unit) return;
+  const oldUnit = unit;
+
+  const convert = (value) => {
+    const number = toNumber(value);
+    return number === null ? value : String(toDisplayWeight(toKilograms(number, oldUnit), next));
+  };
+  const target = convert(plateTargetInput.value);
+  const bar = toNumber(plateBarInput.value) === DEFAULT_BAR[unit]
+    ? String(DEFAULT_BAR[next])
+    : convert(plateBarInput.value);
+  const pending = preservePending ? pendingLogValue() : null;
+  carriedLogInputs.delete(document.activeElement);
+
+  unit = next;
+  applyUnit();
+  plateTargetInput.value = target;
+  plateBarInput.value = bar;
+  renderCalculator();
+  showProfileWeight(profileWeight);
+  refreshCardLogControls();
+  // Carried over without saving: changing the unit must not write the log.
+  if (pending !== null) {
+    const input = document.activeElement;
+    const { logField, setField } = input.dataset;
+    const number = toNumber(pending.raw);
+    input.value = (logField === "weight" || setField === "weight") && number !== null
+      ? String(toDisplayWeight(toKilograms(number, pending.unit), next))
+      : pending.raw;
+    carriedLogInputs.set(input, { ...pending, display: input.value });
+    input.classList.toggle("is-invalid", pending.badInput);
+    input.setAttribute("aria-invalid", pending.badInput ? "true" : "false");
+  }
+  refreshLogViews();
+  bindCardLogControls();
+}
+
+// Another tab (the progress or settings page, or a restored backup) changed
+// stored data: pick it up so this page does not keep showing or saving stale data.
+window.addEventListener("storage", (event) => {
+  if (event.key === WORKOUT_LOG_KEY || event.key === null) {
+    workoutLog = loadLog();
+  }
+  // Only displays the profile: writing it back would echo between open tabs.
+  if (event.key === "profile" || event.key === null) showProfile({ keepBlank: true });
+  if (event.key === Common.UNIT_KEY || event.key === null) syncUnit({ preservePending: event.key !== null });
+  if (event.key === WORKOUT_LOG_KEY) {
+    refreshCardLogControls();
+    refreshLogViews();
+    return;
+  }
+  if (event.key !== Program.PROGRAM_KEY && event.key !== null) return;
+
+  program = loadProgram();
+  programDays = resolveDays(program);
+  renderTabs(programDays);
+  renderDays(programDays);
+  activateDay(currentDayId);
+  programEditor.render();
   refreshLogViews();
 });
 
 clearTodayButton.addEventListener("click", () => {
-  workoutLog = clearSession(workoutLog, getLocalDateKey());
-  renderDays(WORKOUT_DATA);
+  try {
+    workoutLog = clearSession(workoutLog, getLocalDateKey());
+  } catch {
+    refreshCardLogControls();
+    refreshLogViews();
+    streakDisplay.textContent = "Could not save workout log.";
+    return;
+  }
+  renderDays(programDays);
   activateDay(currentDayId);
   refreshLogViews();
 });
@@ -829,6 +856,16 @@ function applyVisibilityPreferences() {
 }
 
 window.addEventListener("pageshow", applyVisibilityPreferences);
+Common.reloadIfOutdated([WORKOUT_LOG_KEY, Program.PROGRAM_KEY, Common.UNIT_KEY, "profile"]);
+
+// The profile stores kilograms; only an actual edit of the field converts, so
+// showing pounds never makes the stored value drift.
+let profileWeight = "";
+
+function showProfileWeight(kilograms) {
+  profileWeight = kilograms;
+  weightInput.value = unit === "lb" && kilograms !== "" ? String(toDisplayWeight(Number(kilograms), unit)) : kilograms;
+}
 
 function applyProfilePreferences() {
   storage.set("profile", {
@@ -836,7 +873,7 @@ function applyProfilePreferences() {
     age: ageInput.value,
     ethnicity: ethnicityInput.value,
     height: heightInput.value,
-    weight: weightInput.value
+    weight: profileWeight
   });
 }
 
@@ -844,7 +881,11 @@ nameInput.addEventListener("input", applyProfilePreferences);
 ageInput.addEventListener("input", applyProfilePreferences);
 ethnicityInput.addEventListener("change", applyProfilePreferences);
 heightInput.addEventListener("input", applyProfilePreferences);
-weightInput.addEventListener("input", applyProfilePreferences);
+weightInput.addEventListener("input", () => {
+  const value = toNumber(weightInput.value);
+  profileWeight = value === null ? "" : String(toKilograms(value, unit));
+  applyProfilePreferences();
+});
 
 const PROFILE_DEFAULTS = { name: "Tito", age: "42", ethnicity: "Indian", height: "5'11\"", weight: "77" };
 
@@ -853,7 +894,7 @@ document.getElementById("reset-profile-btn").addEventListener("click", function 
   ageInput.value = PROFILE_DEFAULTS.age;
   ethnicityInput.value = PROFILE_DEFAULTS.ethnicity;
   heightInput.value = PROFILE_DEFAULTS.height;
-  weightInput.value = PROFILE_DEFAULTS.weight;
+  showProfileWeight(PROFILE_DEFAULTS.weight);
   applyProfilePreferences();
 });
 
@@ -995,7 +1036,13 @@ function startRestAfterRound(panel) {
 
     if (remainingRestSeconds <= 0) {
       stopActiveRest();
-      setRestStatus(panel, `Rest complete — start round ${completedRounds + 1} of ${rounds}.`, "done");
+      const { rounds: currentRounds, round: currentRound } = restPanelState(panel);
+      if (currentRound >= currentRounds) {
+        setRestStatus(panel, `All ${currentRounds} round(s) complete — no rest needed.`, "done");
+        panel.querySelector(".rest-start").disabled = true;
+      } else {
+        setRestStatus(panel, `Rest complete — start round ${currentRound + 1} of ${currentRounds}.`, "done");
+      }
       playNotificationTone();
     }
   }, 1000);
@@ -1023,26 +1070,59 @@ workoutContent.addEventListener("click", (event) => {
   }
 });
 
-// ===== Counter-style sets/reps =====
-workoutContent.addEventListener("click", (event) => {
-  const stepper = event.target.closest("[data-step-delta]");
-  if (!stepper) {
+// ===== Plate and warm-up calculator =====
+const plateTargetInput = document.getElementById("plate-target");
+const plateBarInput = document.getElementById("plate-bar");
+const plateResult = document.getElementById("plate-result");
+const warmupList = document.getElementById("warmup-list");
+
+function describePlates(weight, bar) {
+  const { plates, loaded } = platesPerSide(weight, bar, unit);
+  const text = plates.length > 0 ? `${plates.join(" + ")} per side` : "empty bar";
+  return loaded === weight ? text : `${text} (makes ${loaded} ${unit})`;
+}
+
+function renderCalculator() {
+  const target = toNumber(plateTargetInput.value);
+  const bar = toNumber(plateBarInput.value);
+  warmupList.replaceChildren();
+
+  if (target === null || bar === null || bar < 0 || target < bar || target > Number(plateTargetInput.max)) {
+    plateResult.textContent = "Enter a target that is at least the weight of the bar.";
     return;
   }
 
-  const field = stepper.dataset.stepField;
-  const spec = LOG_FIELDS.find((candidate) => candidate.field === field);
-  const input = stepper.closest(".log-field").querySelector(".log-input");
-  const current = toNumber(input.value);
-  const next = Math.min(spec.max, Math.max(spec.min, (current === null ? 0 : current) + Number(stepper.dataset.stepDelta)));
+  plateResult.textContent = `${target} ${unit}: ${describePlates(target, bar)}`;
+  warmupList.replaceChildren(...warmupRamp(target, bar, unit).map(({ weight, reps }) =>
+    createElement("li", { text: `${reps} × ${weight} ${unit} — ${describePlates(weight, bar)}` })
+  ));
+}
 
-  input.value = String(next);
-  input.classList.remove("is-invalid");
-  input.setAttribute("aria-invalid", "false");
-  input.dispatchEvent(new Event("change", { bubbles: true }));
-});
+plateTargetInput.addEventListener("input", renderCalculator);
+plateBarInput.addEventListener("input", renderCalculator);
+
+function applyUnit() {
+  for (const label of document.querySelectorAll("[data-unit]")) label.textContent = unit;
+  weightInput.setAttribute("aria-label", unit === "lb" ? "Weight in pounds" : "Weight in kilograms");
+  weightInput.max = String(toDisplayWeight(500, unit));
+  plateTargetInput.max = String(toDisplayWeight(999, unit));
+  plateBarInput.value = String(DEFAULT_BAR[unit]);
+}
 
 // ===== Initialization =====
+// Fills the profile fields from storage without writing to it.
+// Live sync keeps blank fields, which the other tab may still be editing.
+function showProfile({ keepBlank = false } = {}) {
+  const savedProfile = storage.get("profile", PROFILE_DEFAULTS);
+  const pick = (field) => (keepBlank ? savedProfile[field] ?? PROFILE_DEFAULTS[field] : savedProfile[field] || PROFILE_DEFAULTS[field]);
+  nameInput.value = pick("name");
+  ageInput.value = pick("age");
+  ethnicityInput.value = pick("ethnicity");
+  if (!ethnicityInput.value) ethnicityInput.value = "Indian";
+  heightInput.value = pick("height");
+  showProfileWeight(pick("weight"));
+}
+
 function initWorkoutProgram() {
   /* istanbul ignore next */
   if (!Array.isArray(WORKOUT_DATA) || WORKOUT_DATA.length === 0) {
@@ -1052,24 +1132,15 @@ function initWorkoutProgram() {
     return;
   }
 
-  renderTabs(WORKOUT_DATA);
-  renderDays(WORKOUT_DATA);
+  applyUnit();
+  renderCalculator();
+  renderTabs(programDays);
+  renderDays(programDays);
+  programEditor.render();
 
   applyVisibilityPreferences();
 
-  const savedProfile = storage.get("profile", {
-    name: "Tito",
-    age: "42",
-    ethnicity: "Indian",
-    height: "5'11\"",
-    weight: "77"
-  });
-  nameInput.value = savedProfile.name || "Tito";
-  ageInput.value = savedProfile.age || "42";
-  ethnicityInput.value = savedProfile.ethnicity || "Indian";
-  if (!ethnicityInput.value) ethnicityInput.value = "Indian";
-  heightInput.value = savedProfile.height || "5'11\"";
-  weightInput.value = savedProfile.weight || "77";
+  showProfile();
   applyProfilePreferences();
 
   activateDay(getInitialDayId());
